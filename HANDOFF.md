@@ -8,6 +8,16 @@ Welcome to **Quiet Paper**! This repository is an offline-first notes applicatio
 
 ---
 
+## Visual editor audit against Typora — December 15, 2026
+
+The Notes Visual editor was tested in Linux Xvfb with native keyboard, mouse
+and clipboard input. The audit includes reproduction steps, screenshots,
+results after reopening saved notes and Typora workflow gaps. Replace All can
+edit rich-document storage keys and blank the visible body. Table drafts can
+be lost on a mode switch, and selection and navigation stop at structural
+blocks. `flutter analyze` and 186 focused Flutter tests passed. See the
+[Visual editor audit](handoff/audits/visual-editor-typora-2026-12-15/README.md).
+
 ## Linux Ratatui notebook workspace — November 26, 2026
 
 Bare `qp` opens the workspace when stdin and stdout are terminals. The explicit
