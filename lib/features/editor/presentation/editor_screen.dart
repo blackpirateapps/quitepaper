@@ -443,8 +443,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     _titleFocusNode.addListener(_onFocusChanged);
     _contentFocusNode.addListener(_onFocusChanged);
 
-    _contentFocusNode.onKeyEvent = (node, event) => _handleEditorKeyEvent(node, event);
-
     if (widget.autoFocusBody) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -1970,6 +1968,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     final effectiveEditingStyle = editorState.effectiveEditingStyle(globalEditingStyle);
     final isWysiwyg = effectiveEditingStyle == EditorEditingStyle.wysiwyg;
     final isSuperEditor = effectiveEditingStyle == EditorEditingStyle.superEditor;
+    // Super Editor installs its hardware key handler on the shared focus node.
+    // TextField inherits that handler unless we restore ours before it attaches.
+    if (!isSuperEditor) {
+      _contentFocusNode.onKeyEvent = _handleEditorKeyEvent;
+    }
     // Both the visual (WYSIWYG) and Super Editor surfaces render the editable
     // frontmatter Properties card above the body. Markdown source mode keeps the
     // raw frontmatter inline and never shows the card.

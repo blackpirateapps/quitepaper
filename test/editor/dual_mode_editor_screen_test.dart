@@ -90,6 +90,59 @@ void main() {
       await finishTest(tester);
     });
 
+    for (final style in [EditorEditingStyle.wysiwyg, EditorEditingStyle.markdown]) {
+      testWidgets('Super Editor to ${style.label} accepts Linux keyboard input in a blank body', (tester) async {
+        final now = DateTime.now();
+        final note = Note(
+          id: 'switch-${style.name}', title: '', content: '',
+          createdAt: now, updatedAt: now, tags: [],
+        );
+        await repository.saveNote(note);
+        await tester.pumpWidget(createEditorApp(note,
+          initialGlobalStyle: EditorEditingStyle.superEditor, autoFocusBody: true));
+        await tester.pumpAndSettle();
+        await tester.testTextInput.receiveAction(TextInputAction.next);
+        await tester.pumpAndSettle();
+        expect(tester.widget<QuietSuperEditor>(find.byType(QuietSuperEditor)).focusNode!.hasFocus, isTrue);
+
+        await tester.tap(find.byTooltip('More options'));
+        await tester.pumpAndSettle();
+        if (style == EditorEditingStyle.wysiwyg) {
+          await tester.tap(find.text('Edit Visually'));
+        } else {
+          await tester.tap(find.text('Editor style (Super Editor)'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Markdown'));
+        }
+        await tester.pumpAndSettle();
+        expect(tester.widget<MarkdownEditor>(find.byType(MarkdownEditor)).editingStyle, style);
+        final body = find.descendant(
+          of: find.byType(MarkdownEditor), matching: find.byType(EditableText),
+        );
+        await tester.tap(body);
+        await tester.pumpAndSettle();
+        expect(tester.widget<EditableText>(body).focusNode.hasPrimaryFocus, isTrue);
+        expect(tester.testTextInput.hasAnyClients, isTrue);
+
+        // Injecting text alone would bypass the hardware handler that swallowed the key.
+        expect(
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyA, character: 'a'),
+          isFalse,
+          reason: 'Linux must receive the printable key for text input',
+        );
+        tester.testTextInput.updateEditingValue(const TextEditingValue(
+          text: 'a', selection: TextSelection.collapsed(offset: 1),
+        ));
+        await tester.pump();
+        expect(tester.widget<EditableText>(body).controller.text, 'a');
+        await tester.pump(const Duration(milliseconds: 800));
+        await tester.pump(const Duration(milliseconds: 800));
+        await tester.pumpAndSettle();
+        expect((await repository.getNoteById(note.id))!.markdownContent, 'a');
+        await finishTest(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+    }
+
     for (final code in [false, true]) {
       testWidgets('Active Visual ${code ? "code" : "paragraph"} switches to a live Markdown field', (tester) async {
         final now = DateTime.now();

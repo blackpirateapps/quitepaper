@@ -8,6 +8,23 @@ Welcome to **Quiet Paper**! This repository is an offline-first notes applicatio
 
 ---
 
+## Visual keyboard input after leaving Super Editor — December 16, 2026
+
+On Linux, switching a blank note from Super Editor to Visual could leave the
+body focused with a visible caret while typing produced no text. Super Editor
+had installed its hardware key handler on the shared body focus node. Flutter
+kept that handler when the Visual field attached, so printable keys were
+consumed before they could reach native text input. EditorScreen now restores
+its own handler before Visual or Markdown attaches.
+
+Reproduced on Hyprland/Wayland with the laptop keyboard and an isolated test
+note. Before the fix, six body keystrokes produced no text updates. After the
+fix, all six characters reached the field, rich document and saved note. New
+Linux tests exercise both switches from Super Editor, check that printable
+keys pass through to native text input, and verify the saved body.
+`flutter analyze` found no issues, 80 focused editor tests passed, and the
+Linux debug build succeeded.
+
 ## Visual editor audit against Typora — December 15, 2026
 
 The Notes Visual editor was tested in Linux Xvfb with native keyboard, mouse
