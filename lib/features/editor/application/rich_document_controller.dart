@@ -2,6 +2,7 @@ import '../../tasks/domain/task_document.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 import '../domain/document_selection.dart';
 import '../domain/markdown_styles.dart';
@@ -92,6 +93,30 @@ class RichDocumentController extends ChangeNotifier {
 
   late RichDocument _document;
   RichDocument get document => _document;
+
+  /// Finds literal matches within editable blocks, in document text offsets.
+  Iterable<TextRange> findText(String query) sync* {
+    if (query.isEmpty) return;
+    final pattern = RegExp(RegExp.escape(query), caseSensitive: false);
+    var offset = 0;
+    for (final block in _document.blocks) {
+      final text = block.plainText;
+      if (block.isTextBlock || block is CodeBlock) {
+        for (final match in pattern.allMatches(text)) {
+          yield TextRange(start: offset + match.start, end: offset + match.end);
+        }
+      }
+      offset += text.length + 1;
+    }
+  }
+
+  /// Applies a set of ordered, non-overlapping search matches as one undo step.
+  void replaceTextMatches(List<TextRange> matches, String replacement) {
+    if (matches.isEmpty) return;
+    _commitMutation(RichDocumentMutations.replaceTextMatches(
+      _document, matches, replacement,
+    ));
+  }
 
   late RichDocumentSelection _selection;
   RichDocumentSelection get selection => _selection;

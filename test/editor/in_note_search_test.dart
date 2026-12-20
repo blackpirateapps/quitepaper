@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quitepaper/app/theme/app_colors.dart';
 import 'package:quitepaper/core/database/app_database.dart';
 import 'package:quitepaper/core/markdown/markdown_preview.dart';
+import 'package:quitepaper/features/editor/application/rich_document_controller.dart';
 import 'package:quitepaper/features/editor/application/markdown_editing_controller.dart';
 import 'package:quitepaper/features/editor/application/markdown_parser.dart';
 import 'package:quitepaper/features/editor/domain/markdown_styles.dart';
@@ -270,6 +271,53 @@ void main() {
       expect(find.text('I love orange pie and orange juice.'), findsOneWidget);
       expect(find.text('0/0'), findsOneWidget);
 
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('Visual replacement searches the saved body without editing JSON keys',
+        (tester) async {
+      final now = DateTime.now();
+      final rich = RichDocumentController(
+        initialMarkdown: 'Before **alpha**\n- [x] alpha task\nTail',
+      );
+      final content = rich.toJsonString();
+      rich.dispose();
+      final note = Note(
+        id: 'visual-replace',
+        title: 'Visual search',
+        content: content,
+        createdAt: now,
+        updatedAt: now,
+      );
+      await repository.saveNote(note);
+      await tester.pumpWidget(createEditorApp(note));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Find in note'));
+      await tester.pumpAndSettle();
+      final query = find.widgetWithText(TextField, 'Find in note...');
+      await tester.enterText(query, 'spans');
+      await tester.pumpAndSettle();
+      expect(find.text('0/0'), findsOneWidget);
+      await tester.tap(find.byTooltip('Show replace'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 800));
+      expect((await repository.getNoteById(note.id))!.content, content);
+
+      await tester.enterText(query, 'alpha');
+      await tester.pumpAndSettle();
+      expect(find.text('1/2'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Replace with...'), 'plum',
+      );
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 800));
+      final saved = (await repository.getNoteById(note.id))!;
+      expect(saved.markdownContent, 'Before **plum**\n- [x] plum task\nTail');
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
     });

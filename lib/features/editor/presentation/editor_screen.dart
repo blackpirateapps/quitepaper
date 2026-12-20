@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../domain/document_selection.dart';
+import '../domain/rich_document.dart';
 import '../../tasks/application/task_editor_bridge.dart';
 import '../../tasks/domain/task_document.dart';
 import '../../tasks/domain/task_item.dart';
@@ -1696,9 +1697,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     });
     _searchAnimationController.forward();
 
-    final selection = _contentController.selection;
-    if (selection.isValid && !selection.isCollapsed) {
-      final selected = _contentController.text
+    final searchTarget =
+        _isWysiwyg ? _activeTargetController : _contentController;
+    final selection = searchTarget?.selection;
+    if (searchTarget != null && selection != null &&
+        selection.isValid && !selection.isCollapsed) {
+      final selected = searchTarget.text
           .substring(selection.start, selection.end)
           .trim();
       if (selected.isNotEmpty && !selected.contains('\n')) {
@@ -1745,28 +1749,22 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     _recalculateMatches(query);
   }
 
-  void _recalculateMatches(String query) {
-    final text = _contentController.text;
-    if (query.isEmpty || text.isEmpty) {
-      setState(() {
-        _searchMatches = [];
-        _currentMatchIndex = 0;
-      });
-      _contentController.setSearchHighlight(query: null, activeRange: null);
-      return;
-    }
+  RichDocumentController? get _visualSearchController =>
+      _isWysiwyg ? _richDocumentController : null;
 
-    final matches = <TextRange>[];
-    final lowerText = text.toLowerCase();
-    final lowerQuery = query.toLowerCase();
-    var start = 0;
-    const maxSearchMatches = 1000;
-    while (start < lowerText.length && matches.length < maxSearchMatches) {
-      final index = lowerText.indexOf(lowerQuery, start);
-      if (index == -1) break;
-      matches.add(TextRange(start: index, end: index + query.length));
-      start = index + query.length;
-    }
+  Iterable<TextRange> _findMatches(String query) {
+    if (query.isEmpty) return const [];
+    final rich = _visualSearchController;
+    if (rich != null) return rich.findText(query);
+    final text = _contentController.text;
+    if (RichDocument.isJson(text)) return const [];
+    return RegExp(RegExp.escape(query), caseSensitive: false)
+        .allMatches(text)
+        .map((match) => TextRange(start: match.start, end: match.end));
+  }
+
+  void _recalculateMatches(String query) {
+    final matches = _findMatches(query).take(1000).toList();
 
     var newIndex = _currentMatchIndex;
     if (matches.isEmpty) {
@@ -1780,14 +1778,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       _currentMatchIndex = newIndex;
     });
 
-    final activeRange = matches.isNotEmpty ? matches[newIndex] : null;
-    _contentController.setSearchHighlight(
-      query: query,
-      activeRange: activeRange,
-    );
-    if (activeRange != null) {
-      _scrollToMatch(activeRange);
-    }
+    _showSearchMatch();
   }
 
   void _goToNextMatch() {
@@ -1796,12 +1787,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     setState(() {
       _currentMatchIndex = nextIdx;
     });
-    final activeRange = _searchMatches[nextIdx];
-    _contentController.setSearchHighlight(
-      query: _searchQueryController.text,
-      activeRange: activeRange,
-    );
-    _scrollToMatch(activeRange);
+    _showSearchMatch();
   }
 
   void _goToPreviousMatch() {
@@ -1811,12 +1797,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     setState(() {
       _currentMatchIndex = prevIdx;
     });
-    final activeRange = _searchMatches[prevIdx];
+    _showSearchMatch();
+  }
+
+  void _showSearchMatch() {
+    if (_visualSearchController != null) return;
+    final activeRange =
+        _searchMatches.isEmpty ? null : _searchMatches[_currentMatchIndex];
     _contentController.setSearchHighlight(
-      query: _searchQueryController.text,
+      query: activeRange == null ? null : _searchQueryController.text,
       activeRange: activeRange,
     );
-    _scrollToMatch(activeRange);
+    if (activeRange != null) _scrollToMatch(activeRange);
   }
 
   void _scrollToMatch(TextRange range) {
@@ -1844,16 +1836,19 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   void _replaceActiveMatch() {
     final editorState = ref.read(editorProviderFamily(_editorParams));
     if (editorState.isReadOnly) return;
-    if (_searchMatches.isEmpty ||
-        _currentMatchIndex >= _searchMatches.length) {
+    final match = _findMatches(_searchQueryController.text)
+        .elementAtOrNull(_currentMatchIndex);
+    if (match == null) return;
+    final replaceText = _replaceQueryController.text;
+    final rich = _visualSearchController;
+    if (rich != null) {
+      rich.replaceTextMatches([match], replaceText);
+      _recalculateMatches(_searchQueryController.text);
       return;
     }
 
-    final match = _searchMatches[_currentMatchIndex];
-    final text = _contentController.text;
-    final replaceText = _replaceQueryController.text;
-
-    final newText = text.replaceRange(match.start, match.end, replaceText);
+    final newText = _contentController.text
+        .replaceRange(match.start, match.end, replaceText);
     _contentController.value = TextEditingValue(
       text: newText,
       selection: TextSelection.collapsed(
@@ -1870,18 +1865,21 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     final query = _searchQueryController.text;
     if (query.isEmpty) return;
 
-    final text = _contentController.text;
-    final pattern = RegExp(RegExp.escape(query), caseSensitive: false);
-    final count = pattern.allMatches(text).length;
+    final matches = _findMatches(query).toList();
+    final count = matches.length;
     if (count == 0) return;
 
     final replaceText = _replaceQueryController.text;
-    final newText = text.replaceAll(pattern, replaceText);
-    _contentController.value = TextEditingValue(
-      text: newText,
-      selection: const TextSelection.collapsed(offset: 0),
-    );
-    _onContentChanged();
+    final rich = _visualSearchController;
+    if (rich != null) {
+      rich.replaceTextMatches(matches, replaceText);
+    } else {
+      final pattern = RegExp(RegExp.escape(query), caseSensitive: false);
+      _contentController.value = TextEditingValue(
+        text: _contentController.text.replaceAll(pattern, replaceText),
+        selection: const TextSelection.collapsed(offset: 0),
+      );
+    }
     _recalculateMatches(query);
 
     if (mounted) {

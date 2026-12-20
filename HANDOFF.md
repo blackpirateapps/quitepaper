@@ -37,6 +37,10 @@ Linux debug build succeeded.
 
 ## Visual editor audit against Typora — December 15, 2026
 
+- VE-07. Visual Find and Replace searches the live text of prose, lists,
+  checklists and code. Replace All updates the rich document in one undo step
+  and preserves block structure, inline styles and internal storage keys.
+
 The Notes Visual editor was tested in Linux Xvfb with native keyboard, mouse
 and clipboard input. The audit includes reproduction steps, screenshots,
 results after reopening saved notes and Typora workflow gaps. Replace All can
