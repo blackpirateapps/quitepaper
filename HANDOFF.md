@@ -8,6 +8,16 @@ Welcome to **Quiet Paper**! This repository is an offline-first notes applicatio
 
 ---
 
+## PR #21 Rust dependency checks — December 20, 2026
+
+The watched import workflow audits the shared Rust lockfile, including CLI
+dependencies. Its audit rejected `serde_json` 1.0.154 under RUSTSEC-2026-0649,
+RUSTSEC-2026-0650 and RUSTSEC-2026-0659. Updated `serde_json` to 1.0.157,
+the three Serde crates to 1.0.230 and `pin-project-lite` to 0.2.19 to clear
+the advisories and withdrawn releases. Both `cargo audit` and `cargo deny`
+pass with the existing policy. The separate Android build passed on retry
+after Maven Central rate-limited Kotlin downloads.
+
 ## Visual keyboard input after leaving Super Editor — December 16, 2026
 
 On Linux, switching a blank note from Super Editor to Visual could leave the
