@@ -42,6 +42,8 @@ The cell shows `plum` with a caret during editing and still shows `plum` after f
 
 ### VE-02 · High · Select All and drag selection stop at structural blocks
 
+**Fixed.** Select All covers the Visual body. Mouse dragging can extend a selection across fields, and copy, cut, delete and inline formatting use that range.
+
 1. Create a note with `Before`, a divider and `After` on separate blocks.
 2. Click `Before`, press `Ctrl+A`, then `Ctrl+C` and inspect the clipboard. Press `Backspace` to check the selected range.
 

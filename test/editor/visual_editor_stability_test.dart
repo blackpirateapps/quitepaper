@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,6 +52,72 @@ void main() {
       ),
     );
   }
+
+  for (final structural in ['---', '- [ ] task', '```dart\ncode\n```']) {
+    testWidgets('Visual Select All copies and deletes across $structural', (tester) async {
+      cleanUp(tester);
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      String? clipboard;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboard = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+      controller.setMarkdown('Before\n$structural\nAfter');
+      await tester.pumpWidget(surface());
+      await tester.pumpAndSettle();
+      await tester.tap(field('Before'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+
+      expect(clipboard, startsWith('Before\n'));
+      expect(clipboard, endsWith('\nAfter'));
+      expect(controller.selection.isDocumentWide, isTrue);
+      controller.toggleBold();
+      await tester.pumpAndSettle();
+      expect(controller.toMarkdown(), endsWith('**After**'));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pumpAndSettle();
+      expect(controller.document.isEmpty, isTrue);
+      controller.undo();
+      await tester.pumpAndSettle();
+      expect(controller.document.blocks, hasLength(3));
+    });
+  }
+
+  testWidgets('Visual mouse drag selects prose across a divider', (tester) async {
+    cleanUp(tester);
+    controller.setMarkdown('Before\n---\nAfter');
+    await tester.pumpWidget(surface());
+    await tester.pumpAndSettle();
+    final first = tester.getRect(field('Before'));
+    final last = tester.getRect(field('After'));
+    final drag = await tester.startGesture(
+      Offset(first.left + 1, first.center.dy),
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveTo(Offset(last.left + 100, last.center.dy));
+    await tester.pumpAndSettle();
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(controller.selection.isDocumentWide, isTrue);
+    expect(controller.selectedDocumentText, 'Before\n---\nAfter');
+    final native = tester.widget<EditableText>(field('Before')).controller.value;
+    tester.testTextInput.updateEditingValue(TextEditingValue(
+      text: native.text.replaceRange(native.selection.start, native.selection.end, 'X'),
+      selection: TextSelection.collapsed(offset: native.selection.start + 1),
+    ));
+    await tester.pumpAndSettle();
+    expect(controller.toMarkdown(), 'X');
+  });
 
   testWidgets('CL-12 each Down press and repeat advances focus in 250 tasks', (tester) async {
     cleanUp(tester);

@@ -1,4 +1,6 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../domain/rich_block.dart';
@@ -8,6 +10,7 @@ import '../../application/rich_document_controller.dart';
 import 'rich_attachment_block.dart';
 import 'rich_checklist_editor.dart';
 import 'rich_code_block.dart';
+import 'rich_editor_text_target.dart';
 import 'rich_image_block.dart';
 import 'rich_link_preview_block.dart';
 import 'rich_table_editor.dart';
@@ -53,6 +56,12 @@ class RichEditorSurface extends StatefulWidget {
 class _RichEditorSurfaceState extends State<RichEditorSurface> {
   final Map<String, FocusNode> _segmentFocusNodes = {};
   final Map<String, FocusNode> _textTargets = {};
+  final Map<FocusNode, RichEditorTextTarget> _fields = {};
+  final _selectionPaintKey = GlobalKey();
+  int? _dragPointer;
+  RichEditorTextTarget? _dragOrigin;
+  RichDocumentPosition? _dragBase;
+  bool _dragCrossedFields = false;
   late RichDocumentSelection _lastSelection;
   Type? _lastSelectionBlockType;
   RichDocument? _lastBuiltDocument;
@@ -90,6 +99,8 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
   void _onControllerChanged() {
     if (!mounted) return;
     final selection = widget.controller.selection;
+    final documentSelectionChanged =
+        selection.isDocumentWide != _lastSelection.isDocumentWide;
     final blockType = widget.controller.document.blocks
         .where((block) => block.id == selection.extent.blockId)
         .firstOrNull?.runtimeType;
@@ -97,7 +108,10 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
       _lastSelection = selection;
       _lastSelectionBlockType = blockType;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || widget.readOnly || widget.controller.selection != selection) return;
+        if (!mounted || widget.readOnly || selection.isDocumentWide ||
+            widget.controller.selection != selection) {
+          return;
+        }
         // Structural edits can move the caret from a checklist into a newly
         // created paragraph. Focus it after its field has been mounted.
         final node = _textTargets[selection.extent.blockId];
@@ -106,8 +120,113 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
     }
     // Checklist rows own selection and focus. Rebuilding the entire surface on
     // every arrow/caret change needlessly lays out hundreds of editable fields.
-    if (blockType == ChecklistItemBlock && identical(widget.controller.document, _lastBuiltDocument)) return;
+    if (blockType == ChecklistItemBlock && !selection.isDocumentWide &&
+        !documentSelectionChanged &&
+        identical(widget.controller.document, _lastBuiltDocument)) {
+      return;
+    }
     setState(() {});
+  }
+
+  void _registerField(RichEditorTextTarget target) {
+    _fields[target.focusNode] = target;
+  }
+
+  KeyEventResult _handleFieldKey(FocusNode node, KeyEvent event) {
+    final result = widget.onKeyEvent?.call(node, event) ?? KeyEventResult.ignored;
+    if (result != KeyEventResult.ignored || event is! KeyDownEvent) return result;
+    final keys = HardwareKeyboard.instance;
+    final shortcut = (keys.isControlPressed || keys.isMetaPressed) &&
+        !keys.isShiftPressed && !keys.isAltPressed;
+    final key = event.logicalKey;
+    final controller = widget.controller;
+    if (shortcut && key == LogicalKeyboardKey.keyA) {
+      controller.selectEntireDocument();
+      return KeyEventResult.handled;
+    }
+    if (!controller.hasDocumentSelection) return KeyEventResult.ignored;
+    if (shortcut && (key == LogicalKeyboardKey.keyC || key == LogicalKeyboardKey.keyX)) {
+      if (key == LogicalKeyboardKey.keyX && widget.readOnly) {
+        return KeyEventResult.handled;
+      }
+      Clipboard.setData(ClipboardData(text: controller.selectedDocumentText));
+      if (key == LogicalKeyboardKey.keyX) controller.deleteDocumentSelection();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.backspace || key == LogicalKeyboardKey.delete) {
+      if (!widget.readOnly) controller.deleteDocumentSelection();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) {
+      if (!widget.readOnly) controller.replaceDocumentSelectionText('\n');
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  ({RichEditorTextTarget target, RichDocumentPosition position})? _positionAt(
+    Offset globalPosition, {
+    required bool insideField,
+  }) {
+    RichEditorTextTarget? closest;
+    var distance = double.infinity;
+    for (final target in _fields.values) {
+      final render = target.editable;
+      if (render == null || !render.hasSize) continue;
+      final local = render.globalToLocal(globalPosition);
+      if ((Offset.zero & render.size).contains(local)) {
+        final position = target.toDocument(render.getPositionForPoint(globalPosition).offset);
+        return position == null ? null : (target: target, position: position);
+      }
+      if (insideField) continue;
+      final gap = local.dy < 0 ? -local.dy : (local.dy - render.size.height).clamp(0.0, double.infinity);
+      if (gap < distance) {
+        closest = target;
+        distance = gap;
+      }
+    }
+    final render = closest?.editable;
+    if (closest == null || render == null) return null;
+    final position = closest.toDocument(render.getPositionForPoint(globalPosition).offset);
+    return position == null ? null : (target: closest, position: position);
+  }
+
+  void _startDrag(PointerDownEvent event) {
+    final hit = _positionAt(event.position, insideField: true);
+    if (widget.controller.hasDocumentSelection) {
+      final position = hit?.position ?? widget.controller.selection.extent;
+      widget.controller.updateSelection(RichDocumentSelection.collapsed(position));
+    }
+    if (event.kind != PointerDeviceKind.mouse ||
+        event.buttons != kPrimaryMouseButton || hit == null) {
+      return;
+    }
+    _dragPointer = event.pointer;
+    _dragOrigin = hit.target;
+    _dragBase = hit.position;
+    _dragCrossedFields = false;
+  }
+
+  void _updateDrag(PointerEvent event) {
+    if (event.pointer != _dragPointer) return;
+    final hit = _positionAt(event.position, insideField: false);
+    if (hit == null || _dragBase == null) return;
+    final crossed = hit.target.focusNode != _dragOrigin?.focusNode;
+    if (!_dragCrossedFields && !crossed) return;
+    _dragCrossedFields = true;
+    widget.controller.updateSelection(RichDocumentSelection(
+      base: _dragBase!,
+      extent: hit.position,
+      isDocumentWide: crossed,
+    ));
+  }
+
+  void _endDrag(PointerEvent event) {
+    if (event.pointer != _dragPointer) return;
+    if (event is PointerUpEvent && _dragCrossedFields) _updateDrag(event);
+    _dragPointer = null;
+    _dragOrigin = null;
+    _dragBase = null;
   }
 
   @override
@@ -116,6 +235,7 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
     _lastBuiltDocument = widget.controller.document;
     final blocks = widget.controller.document.blocks;
     _textTargets.clear();
+    _fields.clear();
 
     // Segmented layout: Group contiguous text blocks around non-text and checklist elements
     final segments = <Widget>[];
@@ -141,8 +261,9 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
             hintText: indicesCopy.first == 0 ? widget.hintText : '',
             onActiveTargetChanged: widget.onActiveTargetChanged,
             onChanged: widget.onChanged,
-            onKeyEvent: widget.onKeyEvent,
+            onKeyEvent: _handleFieldKey,
             onPaste: widget.onPaste,
+            onTextTarget: _registerField,
           ),
         );
         currentTextIndices.clear();
@@ -161,8 +282,9 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
             readOnly: widget.readOnly,
             onActiveTargetChanged: widget.onActiveTargetChanged,
             onChanged: widget.onChanged,
-            onKeyEvent: widget.onKeyEvent,
+            onKeyEvent: _handleFieldKey,
             onPaste: widget.onPaste,
+            onTextTarget: _registerField,
           ),
         );
         currentChecklistIndices.clear();
@@ -203,6 +325,8 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
               focusNode: node,
               onActiveTargetChanged: widget.onActiveTargetChanged,
               readOnly: widget.readOnly,
+              onTextTarget: _registerField,
+              onKeyEvent: _handleFieldKey,
             ),
           );
         } else if (block is ImageBlock) {
@@ -263,10 +387,77 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
       }
     });
 
-    return Column(
+    final column = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: segments,
     );
+    return Listener(
+      onPointerDown: _startDrag,
+      onPointerMove: _updateDrag,
+      onPointerUp: _endDrag,
+      onPointerCancel: _endDrag,
+      child: CustomPaint(
+        key: _selectionPaintKey,
+        foregroundPainter: _DocumentSelectionPainter(
+          controller: widget.controller,
+          fields: _fields,
+          paintKey: _selectionPaintKey,
+          color: DefaultSelectionStyle.of(context).selectionColor ??
+              colors.accent.withValues(alpha: 0.28),
+        ),
+        child: TextSelectionTheme(
+          data: TextSelectionTheme.of(context).copyWith(
+            selectionColor: widget.controller.hasDocumentSelection
+                ? Colors.transparent
+                : null,
+          ),
+          child: column,
+        ),
+      ),
+    );
   }
+}
+
+class _DocumentSelectionPainter extends CustomPainter {
+  _DocumentSelectionPainter({
+    required this.controller,
+    required this.fields,
+    required this.paintKey,
+    required this.color,
+  }) : super(repaint: controller);
+
+  final RichDocumentController controller;
+  final Map<FocusNode, RichEditorTextTarget> fields;
+  final GlobalKey paintKey;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final selection = controller.selection;
+    if (!selection.isDocumentWide) return;
+    final root = paintKey.currentContext?.findRenderObject();
+    if (root == null) return;
+    final start = selection.start;
+    final end = selection.end;
+    final paint = Paint()..color = color;
+    for (final target in fields.values) {
+      if (target.lastBlock < start.blockIndex || target.firstBlock > end.blockIndex) continue;
+      final editable = target.editable;
+      if (editable == null || !editable.hasSize) continue;
+      final length = editable.text?.toPlainText().length ?? 0;
+      final from = (target.toField(start) ?? 0).clamp(0, length);
+      final to = (target.toField(end) ?? length).clamp(from, length);
+      final boxes = editable.getBoxesForSelection(
+        TextSelection(baseOffset: from, extentOffset: to),
+      );
+      final transform = editable.getTransformTo(root);
+      for (final box in boxes) {
+        canvas.drawRect(MatrixUtils.transformRect(transform, box.toRect()), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DocumentSelectionPainter oldDelegate) => true;
 }

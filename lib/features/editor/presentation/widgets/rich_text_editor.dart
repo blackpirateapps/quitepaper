@@ -13,6 +13,7 @@ import '../../domain/rich_inline.dart';
 import '../../domain/text_attributes.dart';
 import '../../application/rich_document_controller.dart';
 import 'link_enhance_button.dart';
+import 'rich_editor_text_target.dart';
 
 const _uuid = Uuid();
 
@@ -33,6 +34,7 @@ class RichTextEditor extends StatefulWidget {
     this.onChanged,
     this.onKeyEvent,
     this.onPaste,
+    this.onTextTarget,
   });
 
   final RichDocumentController controller;
@@ -48,6 +50,7 @@ class RichTextEditor extends StatefulWidget {
   final ValueChanged<String>? onChanged;
   final FocusOnKeyEventCallback? onKeyEvent;
   final VoidCallback? onPaste;
+  final ValueChanged<RichEditorTextTarget>? onTextTarget;
 
   @override
   State<RichTextEditor> createState() => _RichTextEditorState();
@@ -55,6 +58,7 @@ class RichTextEditor extends StatefulWidget {
 
 class _RichTextEditorState extends State<RichTextEditor> {
   late final _RichTextEditingController _textController;
+  final _fieldKey = GlobalKey();
   bool _isInternalUpdate = false;
 
   @override
@@ -188,7 +192,8 @@ class _RichTextEditorState extends State<RichTextEditor> {
     final sel = _textController.selection;
     // Toolbar edits can arrive while their menu owns focus. Their resulting
     // selection is part of the edit and must reach the AST before reconciliation.
-    if (sel.isValid && (widget.focusNode.hasFocus || textChanged)) {
+    if (sel.isValid && !widget.controller.hasDocumentSelection &&
+        (widget.focusNode.hasFocus || textChanged)) {
       final clampedSel = _textController.clampSelectionAwayFromPrefixes(sel);
       if (clampedSel != sel) {
         _isInternalUpdate = true;
@@ -223,9 +228,22 @@ class _RichTextEditorState extends State<RichTextEditor> {
   Widget build(BuildContext context) {
     final colors = context.appColors;
     final link = widget.controller.linkAtCaret;
+    final indices = _textController.effectiveIndices;
+    if (indices.isNotEmpty) {
+      widget.onTextTarget?.call(RichEditorTextTarget(
+        key: _fieldKey,
+        focusNode: widget.focusNode,
+        firstBlock: indices.first,
+        lastBlock: indices.last,
+        toDocument: _textController.resolveDocumentPosition,
+        toField: _textController.resolveSegmentOffset,
+      ));
+    }
 
     return Focus(
       onKeyEvent: (node, event) {
+        final result = widget.onKeyEvent?.call(node, event) ?? KeyEventResult.ignored;
+        if (result != KeyEventResult.ignored) return result;
         if (event is KeyDownEvent) {
           if (event.logicalKey == LogicalKeyboardKey.enter ||
               event.logicalKey == LogicalKeyboardKey.numpadEnter) {
@@ -257,7 +275,7 @@ class _RichTextEditorState extends State<RichTextEditor> {
             }
           }
         }
-        return widget.onKeyEvent?.call(node, event) ?? KeyEventResult.ignored;
+        return KeyEventResult.ignored;
       },
       child: CallbackShortcuts(
         bindings: {
@@ -285,6 +303,8 @@ class _RichTextEditorState extends State<RichTextEditor> {
           },
         },
         child: TextField(
+          key: _fieldKey,
+          inputFormatters: [replaceRichDocumentSelection(widget.controller)],
           controller: _textController,
           focusNode: widget.focusNode,
           readOnly: widget.readOnly,

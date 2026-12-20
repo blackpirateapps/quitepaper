@@ -9,6 +9,7 @@ import '../../../../core/widgets/quiet_icon_button.dart';
 import '../../domain/rich_block.dart';
 import '../../domain/document_selection.dart';
 import '../../application/rich_document_controller.dart';
+import 'rich_editor_text_target.dart';
 
 /// Specialized code block widget in Quiet Paper's Visual editor surface.
 ///
@@ -26,6 +27,8 @@ class RichCodeBlock extends StatefulWidget {
     required this.focusNode,
     this.onActiveTargetChanged,
     this.readOnly = false,
+    this.onTextTarget,
+    this.onKeyEvent,
   });
 
   final CodeBlock block;
@@ -35,6 +38,8 @@ class RichCodeBlock extends StatefulWidget {
   final void Function(TextEditingController controller, FocusNode focusNode)?
   onActiveTargetChanged;
   final bool readOnly;
+  final ValueChanged<RichEditorTextTarget>? onTextTarget;
+  final FocusOnKeyEventCallback? onKeyEvent;
 
   @override
   State<RichCodeBlock> createState() => _RichCodeBlockState();
@@ -42,6 +47,7 @@ class RichCodeBlock extends StatefulWidget {
 
 class _RichCodeBlockState extends State<RichCodeBlock> {
   late final TextEditingController _codeTextController;
+  final _fieldKey = GlobalKey();
   bool _isSyncing = false;
   bool _copied = false;
 
@@ -143,7 +149,7 @@ class _RichCodeBlockState extends State<RichCodeBlock> {
         document.copyWith(blocks: blocks),
         newSelection: selection,
       );
-    } else {
+    } else if (!widget.controller.hasDocumentSelection) {
       widget.controller.updateSelection(selection);
     }
   }
@@ -191,6 +197,12 @@ class _RichCodeBlockState extends State<RichCodeBlock> {
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
+    widget.onTextTarget?.call(RichEditorTextTarget.single(
+      key: _fieldKey,
+      focusNode: widget.focusNode,
+      blockIndex: widget.blockIndex,
+      blockId: widget.block.id,
+    ));
     final lang = widget.block.language.isEmpty
         ? 'Plain Text'
         : widget.block.language;
@@ -263,20 +275,25 @@ class _RichCodeBlockState extends State<RichCodeBlock> {
           // Code text input / viewer
           Padding(
             padding: const EdgeInsets.all(AppSpacing.md),
-            child: TextField(
-              controller: _codeTextController,
-              focusNode: widget.focusNode,
-              readOnly: widget.readOnly,
-              maxLines: null,
-              style: AppTypography.editorCode.copyWith(
-                fontSize: 13.5,
-                height: 1.5,
-                color: colors.textPrimary,
-              ),
-              decoration: const InputDecoration(
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
+            child: Focus(
+              onKeyEvent: widget.onKeyEvent,
+              child: TextField(
+                key: _fieldKey,
+                inputFormatters: [replaceRichDocumentSelection(widget.controller)],
+                controller: _codeTextController,
+                focusNode: widget.focusNode,
+                readOnly: widget.readOnly,
+                maxLines: null,
+                style: AppTypography.editorCode.copyWith(
+                  fontSize: 13.5,
+                  height: 1.5,
+                  color: colors.textPrimary,
+                ),
+                decoration: const InputDecoration(
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
               ),
             ),
           ),

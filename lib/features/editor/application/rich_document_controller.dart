@@ -120,6 +120,81 @@ class RichDocumentController extends ChangeNotifier {
 
   late RichDocumentSelection _selection;
   RichDocumentSelection get selection => _selection;
+  bool get hasDocumentSelection => _selection.isDocumentWide;
+
+  void selectEntireDocument() {
+    if (_document.isEmpty) return;
+    final lastIndex = _document.blocks.length - 1;
+    final lastBlock = _document.blocks.last;
+    updateSelection(RichDocumentSelection(
+      base: RichDocumentPosition(
+        blockIndex: 0, blockId: _document.blocks.first.id, offset: 0,
+      ),
+      extent: RichDocumentPosition(
+        blockIndex: lastIndex, blockId: lastBlock.id,
+        offset: lastBlock.plainText.length,
+      ),
+      isDocumentWide: true,
+    ));
+  }
+
+  String get selectedDocumentText {
+    final start = _selection.start;
+    final end = _selection.end;
+    final parts = <String>[];
+    for (var index = start.blockIndex; index <= end.blockIndex; index++) {
+      final block = _document.blocks[index];
+      if (block.isTextBlock || block is CodeBlock) {
+        final text = block.plainText;
+        parts.add(text.substring(
+          index == start.blockIndex ? start.offset.clamp(0, text.length) : 0,
+          index == end.blockIndex ? end.offset.clamp(0, text.length) : text.length,
+        ));
+      } else {
+        parts.add(_serializer.serialize(RichDocument(blocks: [block])));
+      }
+    }
+    return parts.join('\n');
+  }
+
+  void deleteDocumentSelection() {
+    if (!hasDocumentSelection) return;
+    final (document, position) =
+        RichDocumentMutations.deleteSelection(_document, _selection);
+    _commitMutation(document,
+        newSelection: RichDocumentSelection.collapsed(position));
+    if (hasDocumentSelection) updateSelection(RichDocumentSelection.collapsed(position));
+  }
+
+  void replaceDocumentSelectionText(String text) {
+    if (!hasDocumentSelection) return;
+    if (text.isEmpty) {
+      deleteDocumentSelection();
+      return;
+    }
+    final (remaining, caret) =
+        RichDocumentMutations.deleteSelection(_document, _selection);
+    final block = remaining.blocks[caret.blockIndex];
+    if (block is CodeBlock) {
+      final blocks = List<RichBlock>.of(remaining.blocks);
+      blocks[caret.blockIndex] =
+          block.copyWith(code: block.code.replaceRange(caret.offset, caret.offset, text));
+      _commitMutation(remaining.copyWith(blocks: blocks),
+          newSelection: RichDocumentSelection.collapsed(
+            caret.copyWith(offset: caret.offset + text.length),
+          ));
+      return;
+    }
+    final fragment = RichDocument(blocks: [
+      for (final line in text.split('\n'))
+        ParagraphBlock(id: _uuid.v4(), spans: [RichInlineSpan(text: line)]),
+    ]);
+    final (document, position) = RichDocumentMutations.insertDocument(
+      remaining, RichDocumentSelection.collapsed(caret), fragment,
+    );
+    _commitMutation(document,
+        newSelection: RichDocumentSelection.collapsed(position));
+  }
 
   TextAttributes _typingAttributes = TextAttributes.none;
   TextAttributes get typingAttributes => _typingAttributes;
@@ -654,7 +729,15 @@ class RichDocumentController extends ChangeNotifier {
 
   /// Insert structured Markdown at the current AST selection without source offsets.
   void insertMarkdownSnippet(String snippet) {
-    final (document, position) = RichDocumentMutations.insertDocument(_document, _selection, _parser.parse(TaskDocument.rekey(snippet)));
+    var source = _document;
+    var selection = _selection;
+    if (hasDocumentSelection) {
+      final (remaining, position) =
+          RichDocumentMutations.deleteSelection(source, selection);
+      source = remaining;
+      selection = RichDocumentSelection.collapsed(position);
+    }
+    final (document, position) = RichDocumentMutations.insertDocument(source, selection, _parser.parse(TaskDocument.rekey(snippet)));
     _commitMutation(document, newSelection: RichDocumentSelection.collapsed(position));
   }
 

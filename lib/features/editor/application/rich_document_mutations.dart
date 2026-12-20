@@ -560,6 +560,48 @@ abstract final class RichDocumentMutations {
   // Enter & Backspace Key Interactions
   // ===========================================================================
 
+  static (RichDocument, RichDocumentPosition) deleteSelection(
+    RichDocument doc,
+    RichDocumentSelection selection,
+  ) {
+    final start = selection.start;
+    final end = selection.end;
+    final first = doc.blocks[start.blockIndex];
+    final last = doc.blocks[end.blockIndex];
+    final prefixLength = start.offset.clamp(0, first.plainText.length);
+    final suffixStart = end.offset.clamp(0, last.plainText.length);
+    final (prefix, _) = _splitSpansAtOffset(first.spans, prefixLength);
+    final (_, suffix) = _splitSpansAtOffset(last.spans, suffixStart);
+
+    final kept = <RichBlock>[];
+    if (first.isTextBlock && last.isTextBlock && prefix.isNotEmpty) {
+      kept.add(_withSpans(first, [...prefix, ...suffix].normalized()));
+    } else if (first is CodeBlock && identical(first, last)) {
+      final code = first.code.replaceRange(prefixLength, suffixStart, '');
+      if (code.isNotEmpty) kept.add(first.copyWith(code: code));
+    } else {
+      if (prefix.isNotEmpty) {
+        kept.add(_withSpans(first, prefix));
+      } else if (first is CodeBlock && prefixLength > 0) {
+        kept.add(first.copyWith(code: first.code.substring(0, prefixLength)));
+      }
+      if (suffix.isNotEmpty) {
+        kept.add(_withSpans(last, suffix));
+      } else if (last is CodeBlock && suffixStart < last.code.length) {
+        kept.add(last.copyWith(code: last.code.substring(suffixStart)));
+      }
+    }
+    if (kept.isEmpty) kept.add(ParagraphBlock.empty(first.id));
+
+    final blocks = List<RichBlock>.of(doc.blocks)
+      ..replaceRange(start.blockIndex, end.blockIndex + 1, kept);
+    return (doc.copyWith(blocks: blocks), RichDocumentPosition(
+      blockIndex: start.blockIndex,
+      blockId: kept.first.id,
+      offset: prefixLength.clamp(0, kept.first.plainText.length),
+    ));
+  }
+
   /// Replace a document selection with parsed blocks, using AST text positions.
   static (RichDocument, RichDocumentPosition) insertDocument(
     RichDocument doc, RichDocumentSelection selection, RichDocument fragment,

@@ -43,6 +43,9 @@ Linux debug build succeeded.
 - VE-01. Inline table cell and layout edits update the rich document as they
   happen, so autosave and switching to Markdown include the current table.
   Undo refreshes the table projection when its cell editor is still open.
+- VE-02. Visual Select All and cross-field mouse drags store a single rich
+  document selection. The surface paints the selected text across its fields
+  and uses that range for clipboard commands, deletion and inline formatting.
 
 The Notes Visual editor was tested in Linux Xvfb with native keyboard, mouse
 and clipboard input. The audit includes reproduction steps, screenshots,

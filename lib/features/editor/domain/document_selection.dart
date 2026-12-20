@@ -62,6 +62,7 @@ class RichDocumentSelection {
     required this.base,
     required this.extent,
     this.affinity = TextAffinity.downstream,
+    this.isDocumentWide = false,
   });
 
   factory RichDocumentSelection.collapsed(RichDocumentPosition position) =>
@@ -76,8 +77,11 @@ class RichDocumentSelection {
   /// Text affinity for cursor rendering.
   final TextAffinity affinity;
 
+  /// Whether the surface owns this range across its individual text fields.
+  final bool isDocumentWide;
+
   /// Whether the selection is a single collapsed caret point.
-  bool get isCollapsed => base == extent;
+  bool get isCollapsed => base == extent && !isDocumentWide;
 
   /// Earliest position in the document between [base] and [extent].
   RichDocumentPosition get start => base.compareTo(extent) <= 0 ? base : extent;
@@ -92,11 +96,13 @@ class RichDocumentSelection {
     RichDocumentPosition? base,
     RichDocumentPosition? extent,
     TextAffinity? affinity,
+    bool? isDocumentWide,
   }) {
     return RichDocumentSelection(
       base: base ?? this.base,
       extent: extent ?? this.extent,
       affinity: affinity ?? this.affinity,
+      isDocumentWide: isDocumentWide ?? this.isDocumentWide,
     );
   }
 
@@ -107,10 +113,11 @@ class RichDocumentSelection {
           runtimeType == other.runtimeType &&
           base == other.base &&
           extent == other.extent &&
-          affinity == other.affinity;
+          affinity == other.affinity &&
+          isDocumentWide == other.isDocumentWide;
 
   @override
-  int get hashCode => Object.hash(base, extent, affinity);
+  int get hashCode => Object.hash(base, extent, affinity, isDocumentWide);
 
   @override
   String toString() => 'RichDocumentSelection(start: $start, end: $end, isCollapsed: $isCollapsed)';
