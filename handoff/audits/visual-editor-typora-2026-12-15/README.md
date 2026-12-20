@@ -63,6 +63,8 @@ Search for `findme` in a Visual note containing `alpha **findme** beta` and `- [
 
 ### VE-05 · Medium · Inserting a numbered item in the middle repeats the following number
 
+**Fixed.** Enter renumbers following siblings in the same numbered list in both the Visual surface and the serialized Markdown.
+
 Seed `1. one`, `2. two` and `3. three` on consecutive lines. Click `two`, press `End`, then `Enter` and type `middle`. Visual displays and serializes `1. one / 2. two / 3. middle / 3. three`. The following item should become `4. three`. Enter did continue the list and place the caret in the inserted row.
 
 ### VE-06 · Medium · Switching between Visual and Markdown resets the writing position

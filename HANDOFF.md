@@ -52,6 +52,9 @@ Linux debug build succeeded.
 - VE-04. Visual Find paints match ranges using the layout of the live text
   fields. The active match uses a distinct color and is scrolled into view
   without moving focus out of the search bar.
+- VE-05. Enter in a numbered item renumbers its following siblings at the
+  same depth in the insertion's undo step, preserving nested and separate lists.
+  The native input caret disambiguates Enter beside an existing line break.
 
 The Notes Visual editor was tested in Linux Xvfb with native keyboard, mouse
 and clipboard input. The audit includes reproduction steps, screenshots,

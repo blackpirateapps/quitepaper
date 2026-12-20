@@ -522,6 +522,21 @@ class _RichTextEditingController extends TextEditingController {
     final indices = effectiveIndices;
     final doc = editorController.document;
 
+    // Inserting Enter beside an existing newline gives the same text diff on
+    // either side of it. The input caret tells us which block was split.
+    final newlineOffset = selection.extentOffset - 1;
+    if (selection.isCollapsed &&
+        newSegmentText.length == oldSegmentText.length + 1 &&
+        newlineOffset >= 0 && newlineOffset < newSegmentText.length &&
+        newSegmentText[newlineOffset] == '\n' &&
+        newSegmentText.replaceRange(newlineOffset, newlineOffset + 1, '') == oldSegmentText) {
+      final position = resolveDocumentPosition(newlineOffset);
+      if (position != null) {
+        editorController.handleEnterAt(position);
+        return;
+      }
+    }
+
     if (lines.length == indices.length) {
       // 1:1 line correspondence: update individual block spans preserving formatted runs
       for (var i = 0; i < indices.length; i++) {

@@ -752,6 +752,7 @@ abstract final class RichDocumentMutations {
       final newBlocks = List<RichBlock>.from(doc.blocks);
       newBlocks[blockIndex] = block.copyWith(spans: leftSpans);
       newBlocks.insert(blockIndex + 1, newBlock);
+      _renumberOrderedSiblings(newBlocks, blockIndex + 1, newBlock);
       return (
         doc.copyWith(blocks: newBlocks),
         RichDocumentPosition(blockIndex: blockIndex + 1, blockId: newBlock.id, offset: 0)
@@ -811,6 +812,27 @@ abstract final class RichDocumentMutations {
       doc.copyWith(blocks: newBlocks),
       RichDocumentPosition(blockIndex: blockIndex + 1, blockId: newBlock.id, offset: 0)
     );
+  }
+
+  static void _renumberOrderedSiblings(
+    List<RichBlock> blocks,
+    int index,
+    OrderedListItemBlock inserted,
+  ) {
+    var order = inserted.order + 1;
+    for (var i = index + 1; i < blocks.length; i++) {
+      final following = blocks[i];
+      final indent = switch (following) {
+        OrderedListItemBlock() => following.indent,
+        BulletedListItemBlock() => following.indent,
+        ChecklistItemBlock() => following.indent,
+        _ => -1,
+      };
+      if (indent > inserted.indent) continue;
+      if (indent < inserted.indent || following is! OrderedListItemBlock) break;
+      if (following.order != order) blocks[i] = following.copyWith(order: order);
+      order++;
+    }
   }
 
   /// Executes smart Backspace behavior at offset 0 of [position].

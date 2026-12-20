@@ -457,25 +457,27 @@ void main() {
     tester,
   ) async {
     cleanUp(tester);
-    controller.setMarkdown('1. Alpha');
+    controller.setMarkdown('1. Alpha\n2. Beta');
     await tester.pumpWidget(surface());
     await tester.pumpAndSettle();
-    await tester.tap(field('1. Alpha'));
+    await tester.tap(field('1. Alpha\n2. Beta'));
     await tester.pump();
     tester.testTextInput.updateEditingValue(
       const TextEditingValue(
-        text: '1. Alpha\n',
+        text: '1. Alpha\n\n2. Beta',
         selection: TextSelection.collapsed(offset: 9),
       ),
     );
     await tester.pumpAndSettle();
-    final editor = tester.widget<EditableText>(field('1. Alpha\n2. '));
+    final editor =
+        tester.widget<EditableText>(field('1. Alpha\n2. \n3. Beta'));
     expect(
       editor.controller.selection.extentOffset,
-      editor.controller.text.length,
+      '1. Alpha\n2. '.length,
     );
     expect(controller.selection.base.blockIndex, 1);
     expect(controller.selection.base.offset, 0);
+    expect(controller.toMarkdown(), '1. Alpha\n2. \n3. Beta');
   });
 
   testWidgets('arrow keys move within wrapped tasks before changing items', (

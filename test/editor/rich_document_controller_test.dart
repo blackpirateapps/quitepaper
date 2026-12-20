@@ -186,6 +186,17 @@ void main() {
       expect(controller.selection.extent.offset, 0);
     });
 
+    test('handleEnter renumbers ordered siblings at the same depth', () {
+      const markdown = '7. Parent\n8. Next\n  4. Child\n9. Last\n\n3. Separate';
+      controller.setMarkdown(markdown);
+      controller.setSelectionFromGlobalOffset('Parent'.length);
+      controller.handleEnter();
+      expect(controller.toMarkdown(),
+          '7. Parent\n8. \n9. Next\n  4. Child\n10. Last\n\n3. Separate');
+      controller.undo();
+      expect(controller.toMarkdown(), markdown);
+    });
+
     test('handleEnter on empty checklist item converts it to paragraph', () {
       controller.setMarkdown('- [ ] ');
       final blockId = controller.document.blocks.first.id;
