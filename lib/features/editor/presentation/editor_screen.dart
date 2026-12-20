@@ -5004,22 +5004,19 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
 
     if (currentStyle == EditorEditingStyle.wysiwyg && newStyle != EditorEditingStyle.wysiwyg) {
       if (_richDocumentController != null) {
-        final md = _richDocumentController!.toMarkdown();
-        _contentController.text = md;
+        final controller = _richDocumentController!;
+        final md = controller.toMarkdown();
+        _contentController.value = TextEditingValue(
+          text: md,
+          selection: TextSelection.collapsed(offset: controller.markdownCaretOffset),
+        );
         notifier.updateContent(md);
-      }
-    } else if (currentStyle != EditorEditingStyle.wysiwyg && newStyle == EditorEditingStyle.wysiwyg) {
-      if (_richDocumentController != null) {
-        _richDocumentController!.setMarkdown(_contentController.text);
-        final json = _richDocumentController!.toJsonString();
-        _contentController.text = json;
-        notifier.updateContent(json);
       }
     }
 
     notifier.setPerNoteEditingStyle(newStyle);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _contentFocusNode.requestFocus();
+      if (mounted) _bodyEditorKey.currentState?.focusAtSelection();
     });
   }
 

@@ -177,6 +177,72 @@ void main() {
       });
     }
 
+    for (final withTable in [false, true]) {
+      testWidgets('Visual and Markdown preserve the writing caret (table: $withTable)',
+          (tester) async {
+        final now = DateTime.now();
+        final table = withTable ? '| A | B |\n| --- | --- |\n| a | b |\n\n' : '';
+        final note = Note(
+          id: 'visual-source-caret',
+          title: 'Caret',
+          content: '# Heading\nFirst **bold** paragraph\n$table'
+              'Second paragraph\nLast [link](https://example.org/link) paragraph',
+          createdAt: now,
+          updatedAt: now,
+        );
+        await repository.saveNote(note);
+        await tester.pumpWidget(createEditorApp(note));
+        await tester.pumpAndSettle();
+
+        Finder bodyContaining(String text) => find.descendant(
+          of: find.byType(MarkdownEditor),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is EditableText && widget.controller.text.contains(text),
+          ),
+        );
+        final body = bodyContaining('Second paragraph');
+        await tester.tap(body);
+        await tester.pumpAndSettle();
+        final visual = tester.widget<EditableText>(body).controller;
+        visual.selection = TextSelection.collapsed(
+          offset: visual.text.indexOf('Second paragraph') + 'Second paragraph'.length,
+        );
+        await tester.pumpAndSettle();
+
+        Future<void> switchMode(String action) async {
+          await tester.tap(find.byTooltip('More options'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(action));
+          await tester.pumpAndSettle();
+        }
+
+        await switchMode('Edit Markdown');
+        final source = tester.widget<EditableText>(body);
+        expect(source.focusNode.hasPrimaryFocus, isTrue);
+        expect(source.controller.selection.extentOffset,
+            source.controller.text.indexOf('Second paragraph') + 'Second paragraph'.length);
+
+        await switchMode('Edit Visually');
+        final restored = tester.widget<EditableText>(body);
+        expect(restored.focusNode.hasPrimaryFocus, isTrue);
+        expect(restored.controller.selection.extentOffset,
+            restored.controller.text.indexOf('Second paragraph') + 'Second paragraph'.length);
+
+        await switchMode('Edit Markdown');
+        final sourceLink = tester.widget<EditableText>(body).controller;
+        sourceLink.selection = TextSelection.collapsed(
+          offset: sourceLink.text.indexOf('[link]') + 3,
+        );
+        await tester.pumpAndSettle();
+        await switchMode('Edit Visually');
+        final visualLink = tester.widget<EditableText>(bodyContaining('Last link'));
+        expect(visualLink.focusNode.hasPrimaryFocus, isTrue);
+        expect(visualLink.controller.selection.extentOffset,
+            visualLink.controller.text.indexOf('Last link') + 'Last li'.length);
+        await finishTest(tester);
+      });
+    }
+
     testWidgets('Visual inline table edits autosave and survive a mode switch',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(1200, 1000));

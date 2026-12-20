@@ -54,10 +54,10 @@ class RichEditorSurface extends StatefulWidget {
   final VoidCallback? onPaste;
 
   @override
-  State<RichEditorSurface> createState() => _RichEditorSurfaceState();
+  State<RichEditorSurface> createState() => RichEditorSurfaceState();
 }
 
-class _RichEditorSurfaceState extends State<RichEditorSurface> {
+class RichEditorSurfaceState extends State<RichEditorSurface> {
   final Map<String, FocusNode> _segmentFocusNodes = {};
   final Map<String, FocusNode> _textTargets = {};
   final Map<FocusNode, RichEditorTextTarget> _fields = {};
@@ -70,6 +70,13 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
   late RichDocumentSelection _lastSelection;
   Type? _lastSelectionBlockType;
   RichDocument? _lastBuiltDocument;
+
+  bool focusAtSelection() {
+    final field = _fieldsByBlock[widget.controller.selection.extent.blockIndex];
+    if (field == null || widget.readOnly) return false;
+    field.focusNode.requestFocus();
+    return true;
+  }
 
   FocusNode _focusFor(String blockId) =>
       _segmentFocusNodes.putIfAbsent(blockId, () => FocusNode());

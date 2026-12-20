@@ -100,6 +100,12 @@ class MarkdownEditorState extends State<MarkdownEditor> {
   MarkdownTable? _activeTable;
   MarkdownTableController? _activeTableController;
   RichDocumentController? _richController;
+  final _richSurfaceKey = GlobalKey<RichEditorSurfaceState>();
+  final _sourceSegmentKeys = <int, GlobalKey<_TextSegmentFieldState>>{};
+  final _sourceSegments = <({
+    int start, int end, GlobalKey<_TextSegmentFieldState> key,
+  })>[];
+  int? _segmentedSourceCaret;
   final Debouncer _autosaveDebouncer = Debouncer(duration: const Duration(milliseconds: 50));
   bool _isSyncing = false;
   late String _lastSourceText;
@@ -130,12 +136,13 @@ class MarkdownEditorState extends State<MarkdownEditor> {
     });
   }
 
-  void _initRichController() {
+  void _initRichController({int? initialMarkdownCaret}) {
     final isTooLarge = RichDocumentController.isDocumentTooLargeForWysiwyg(widget.controller.text);
     if (widget.editingStyle == EditorEditingStyle.wysiwyg && !isTooLarge) {
       _richController?.dispose();
       _richController = RichDocumentController(
         initialMarkdown: widget.controller.text,
+        initialMarkdownCaret: initialMarkdownCaret,
         styles: widget.controller.styles,
         stripFrontmatter: widget.stripFrontmatter,
         onDocumentChanged: _onRichDocumentChanged,
@@ -148,6 +155,19 @@ class MarkdownEditorState extends State<MarkdownEditor> {
       _richController?.dispose();
       _richController = null;
     }
+  }
+
+  void focusAtSelection() {
+    if (_richSurfaceKey.currentState?.focusAtSelection() ?? false) return;
+    final caret = widget.controller.selection.extentOffset;
+    final segment = _sourceSegments.where((segment) => caret <= segment.end).firstOrNull ??
+        _sourceSegments.lastOrNull;
+    final field = segment?.key.currentState;
+    if (segment != null && field != null) {
+      field.focusAtOffset(caret - segment.start);
+      return;
+    }
+    widget.focusNode.requestFocus();
   }
 
   void _onRichDocumentChanged(RichDocument doc) {
@@ -191,7 +211,9 @@ class MarkdownEditorState extends State<MarkdownEditor> {
         oldWidget.stripFrontmatter != widget.stripFrontmatter) {
       if (oldWidget.editingStyle == EditorEditingStyle.wysiwyg &&
           widget.editingStyle != EditorEditingStyle.wysiwyg) {
+        _segmentedSourceCaret = null;
         String? md;
+        final richCaret = _richController?.markdownCaretOffset;
         if (RichDocument.isJson(widget.controller.text)) {
           if (_richController != null) {
             md = _richController!.toMarkdown();
@@ -208,12 +230,11 @@ class MarkdownEditorState extends State<MarkdownEditor> {
             if (!mounted) return;
             _isSyncing = true;
             try {
-              final sel = widget.controller.selection;
               widget.controller.value = TextEditingValue(
                 text: md!,
-                selection: TextSelection(
-                  baseOffset: sel.baseOffset.clamp(0, md.length),
-                  extentOffset: sel.extentOffset.clamp(0, md.length),
+                selection: TextSelection.collapsed(
+                  offset: (richCaret ?? widget.controller.selection.extentOffset)
+                      .clamp(0, md.length),
                 ),
               );
               widget.onChanged?.call(md);
@@ -224,7 +245,10 @@ class MarkdownEditorState extends State<MarkdownEditor> {
         }
       } else if (oldWidget.editingStyle != EditorEditingStyle.wysiwyg &&
           widget.editingStyle == EditorEditingStyle.wysiwyg) {
-        _initRichController();
+        final caret = oldWidget.editingStyle == EditorEditingStyle.markdown
+            ? _segmentedSourceCaret ?? widget.controller.selection.extentOffset
+            : null;
+        _initRichController(initialMarkdownCaret: caret);
         if (_richController != null && !_richController!.hasFrontmatter) {
           final jsonStr = _richController!.toJsonString();
           if (widget.controller.text != jsonStr) {
@@ -500,6 +524,7 @@ class MarkdownEditorState extends State<MarkdownEditor> {
 
   @override
   Widget build(BuildContext context) {
+    _sourceSegments.clear();
     if (widget.editingStyle == EditorEditingStyle.superEditor) {
       return QuietSuperEditor(
           allowRemoteLinkPreviews: widget.allowRemoteLinkPreviews,        controller: widget.superController,
@@ -524,6 +549,7 @@ class MarkdownEditorState extends State<MarkdownEditor> {
         _notifyLargeDocumentFallback(context);
       } else if (_richController != null) {
         return RichEditorSurface(
+          key: _richSurfaceKey,
           controller: _richController!,
           focusNode: widget.focusNode,
           readOnly: widget.readOnly,
@@ -548,6 +574,7 @@ class MarkdownEditorState extends State<MarkdownEditor> {
     final tables = _tableParser.findTables(text);
 
     if (tables.isEmpty || text.length > 60000) {
+      _segmentedSourceCaret = null;
       return _buildSingleTextField(context, colors);
     }
 
@@ -631,6 +658,12 @@ class MarkdownEditorState extends State<MarkdownEditor> {
     widget.onActiveTargetChanged?.call(ctrl, fn);
   }
 
+  GlobalKey<_TextSegmentFieldState> _sourceSegmentKey(int index, int start, int end) {
+    final key = _sourceSegmentKeys.putIfAbsent(index, GlobalKey<_TextSegmentFieldState>.new);
+    _sourceSegments.add((start: start, end: end, key: key));
+    return key;
+  }
+
   Widget _buildSegmentedTableEditor(
     BuildContext context,
     AppColors colors,
@@ -652,7 +685,7 @@ class MarkdownEditorState extends State<MarkdownEditor> {
 
         children.add(
           _TextSegmentField(
-            key: ValueKey('source_segment_$i'),
+            key: _sourceSegmentKey(i, segmentStart, segmentEnd),
             focusNode: children.whereType<_TextSegmentField>().isEmpty ? widget.focusNode : null,
             initialText: textBefore,
             styles: widget.controller.styles,
@@ -662,6 +695,8 @@ class MarkdownEditorState extends State<MarkdownEditor> {
             editingStyle: widget.editingStyle,
             onPaste: widget.onPaste,
             onActiveTarget: _handleSegmentActiveTarget,
+            onCaretMoved: (value) => _segmentedSourceCaret =
+                segmentStart + value.selection.extentOffset,
             onTap: _handleSegmentTap,
             onChanged: (newSegText) {
               final newFullText = text.replaceRange(segmentStart, segmentEnd, newSegText);
@@ -713,7 +748,7 @@ class MarkdownEditorState extends State<MarkdownEditor> {
 
       children.add(
         _TextSegmentField(
-          key: ValueKey('source_segment_${tables.length}'),
+          key: _sourceSegmentKey(tables.length, segmentStart, segmentEnd),
           focusNode: children.whereType<_TextSegmentField>().isEmpty ? widget.focusNode : null,
           initialText: trailingText,
           styles: widget.controller.styles,
@@ -723,6 +758,8 @@ class MarkdownEditorState extends State<MarkdownEditor> {
           editingStyle: widget.editingStyle,
           onPaste: widget.onPaste,
           onActiveTarget: _handleSegmentActiveTarget,
+          onCaretMoved: (value) => _segmentedSourceCaret =
+              segmentStart + value.selection.extentOffset,
           onTap: _handleSegmentTap,
           onChanged: (newSegText) {
             final newFullText = text.replaceRange(segmentStart, segmentEnd, newSegText);
@@ -737,7 +774,7 @@ class MarkdownEditorState extends State<MarkdownEditor> {
     } else if (tables.isNotEmpty && currentOffset == text.length && !widget.readOnly) {
       children.add(
         _TextSegmentField(
-          key: ValueKey('source_segment_${tables.length}'),
+          key: _sourceSegmentKey(tables.length, currentOffset, currentOffset),
           focusNode: children.whereType<_TextSegmentField>().isEmpty ? widget.focusNode : null,
           initialText: '',
           styles: widget.controller.styles,
@@ -747,6 +784,8 @@ class MarkdownEditorState extends State<MarkdownEditor> {
           editingStyle: widget.editingStyle,
           onPaste: widget.onPaste,
           onActiveTarget: _handleSegmentActiveTarget,
+          onCaretMoved: (value) => _segmentedSourceCaret =
+              text.length + (value.text.isEmpty ? 0 : 2) + value.selection.extentOffset,
           onChanged: (newSegText) {
             final newFullText = '$text\n\n$newSegText';
             widget.controller.value = TextEditingValue(
@@ -1043,6 +1082,7 @@ class _TextSegmentField extends StatefulWidget {
     this.editingStyle = EditorEditingStyle.markdown,
     this.onTap,
     this.onActiveTarget,
+    required this.onCaretMoved,
     this.onPaste,
   });
 
@@ -1056,6 +1096,7 @@ class _TextSegmentField extends StatefulWidget {
   final EditorEditingStyle editingStyle;
   final void Function(TextEditingController controller)? onTap;
   final void Function(TextEditingController controller, FocusNode focusNode)? onActiveTarget;
+  final ValueChanged<TextEditingValue> onCaretMoved;
   final VoidCallback? onPaste;
 
   @override
@@ -1065,6 +1106,13 @@ class _TextSegmentField extends StatefulWidget {
 class _TextSegmentFieldState extends State<_TextSegmentField> {
   late final MarkdownEditingController _sourceController;
   late FocusNode _focusNode;
+
+  void focusAtOffset(int offset) {
+    _sourceController.selection = TextSelection.collapsed(
+      offset: offset.clamp(0, _sourceController.text.length),
+    );
+    _focusNode.requestFocus();
+  }
 
   @override
   void initState() {
@@ -1080,6 +1128,7 @@ class _TextSegmentFieldState extends State<_TextSegmentField> {
 
   void _handleFocusChanged() {
     if (_focusNode.hasFocus) {
+      _publishCaret();
       widget.onActiveTarget?.call(_sourceController, _focusNode);
     }
   }
@@ -1128,6 +1177,12 @@ class _TextSegmentFieldState extends State<_TextSegmentField> {
     if (_sourceController.text != widget.initialText) {
       widget.onChanged(_sourceController.text);
     }
+    _publishCaret();
+  }
+
+  void _publishCaret() {
+    final offset = _sourceController.selection.extentOffset;
+    if (_focusNode.hasFocus && offset >= 0) widget.onCaretMoved(_sourceController.value);
   }
 
   Widget _buildContextMenu(BuildContext context, EditableTextState editableTextState) {

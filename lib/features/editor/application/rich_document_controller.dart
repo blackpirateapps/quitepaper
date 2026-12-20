@@ -46,11 +46,13 @@ class RichDocumentController extends ChangeNotifier {
 
   RichDocumentController({
     String initialMarkdown = '',
+    int? initialMarkdownCaret,
     this.styles,
     this.stripFrontmatter = false,
     this.onDocumentChanged,
   })  : _parser = const RichDocumentParser(),
         _serializer = const RichDocumentSerializer() {
+    RichDocumentPosition? caret;
     if (RichDocument.isJson(initialMarkdown)) {
       try {
         _document = RichDocument.fromJson(jsonDecode(initialMarkdown) as Map<String, dynamic>);
@@ -66,11 +68,18 @@ class RichDocumentController extends ChangeNotifier {
           bodyMarkdown = initialMarkdown.substring(fmDoc.bodyStartOffset);
         }
       }
-      _document = _parser.parse(bodyMarkdown);
+      if (initialMarkdownCaret != null && initialMarkdownCaret >= 0) {
+        final bodyCaret = initialMarkdownCaret - (_frontmatterPrefix?.length ?? 0);
+        final (document, position) = _parser.parseWithCaret(bodyMarkdown, bodyCaret);
+        _document = document;
+        caret = position;
+      } else {
+        _document = _parser.parse(bodyMarkdown);
+      }
     }
     final firstBlockId = _document.blocks.isNotEmpty ? _document.blocks.first.id : '';
     _selection = RichDocumentSelection.collapsed(
-      RichDocumentPosition(blockIndex: 0, blockId: firstBlockId, offset: 0),
+      caret ?? RichDocumentPosition(blockIndex: 0, blockId: firstBlockId, offset: 0),
     );
     _recordSnapshot();
   }
@@ -390,6 +399,10 @@ class RichDocumentController extends ChangeNotifier {
     }
     return body;
   }
+
+  int get markdownCaretOffset =>
+      (_frontmatterPrefix?.length ?? 0) +
+      _serializer.sourceOffsetForPosition(_document, _selection.extent);
 
   /// Exports only the visual body content without frontmatter.
   String toBodyMarkdown() => _serializer.serialize(_document);

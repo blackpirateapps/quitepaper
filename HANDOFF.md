@@ -55,13 +55,17 @@ Linux debug build succeeded.
 - VE-05. Enter in a numbered item renumbers its following siblings at the
   same depth in the insertion's undo step, preserving nested and separate lists.
   The native input caret disambiguates Enter beside an existing line break.
+- VE-06. Visual and Markdown mode switches transfer the caret through the
+  rich parser and serializer, accounting for inline syntax, frontmatter and
+  code fences. Markdown notes with tables restore focus to the matching prose field.
 
 The Notes Visual editor was tested in Linux Xvfb with native keyboard, mouse
 and clipboard input. The audit includes reproduction steps, screenshots,
-results after reopening saved notes and Typora workflow gaps. Replace All can
-edit rich-document storage keys and blank the visible body. Table drafts can
-be lost on a mode switch, and selection and navigation stop at structural
-blocks. `flutter analyze` and 186 focused Flutter tests passed. See the
+results after reopening saved notes and Typora workflow gaps. It found that
+Replace All could edit rich-document storage keys and blank the visible body,
+table drafts could be lost on a mode switch, and selection and navigation
+stopped at structural blocks. `flutter analyze` and 186 focused Flutter tests
+passed during the audit. See the
 [Visual editor audit](handoff/audits/visual-editor-typora-2026-12-15/README.md).
 
 ## Linux Ratatui notebook workspace — November 26, 2026

@@ -1,4 +1,5 @@
 import '../../../core/audio/application/audio_transcript_markdown_helper.dart';
+import '../domain/document_selection.dart';
 import '../domain/markdown_table.dart';
 import '../domain/markdown_table_alignment.dart';
 import '../domain/rich_block.dart';
@@ -35,42 +36,18 @@ class RichDocumentSerializer {
   }
 
   String _serializeBlock(RichBlock block) {
-    if (block is HeadingBlock) {
-      final prefix = '#' * block.level;
-      final text = serializeInlines(block.spans);
-      return '$prefix $text';
-    }
-
-    if (block is ChecklistItemBlock) {
-      final mark = block.isChecked ? 'x' : ' ';
-      final text = serializeInlines(block.spans,
-        escapeLiteral: block.taskMetadata != null,
+    if (block.isTextBlock) {
+      final task = block is ChecklistItemBlock ? block.taskMetadata : null;
+      final text = serializeInlines(
+        block.spans, escapeLiteral: task != null,
       );
-      return '${block.markdownPrefix ?? '${'  ' * block.indent}- '}[$mark] $text${block.taskMetadata?.comment ?? ''}';
-    }
-
-    if (block is BulletedListItemBlock) {
-      final indent = '  ' * block.indent;
-      final text = serializeInlines(block.spans);
-      return '$indent- $text';
-    }
-
-    if (block is OrderedListItemBlock) {
-      final indent = '  ' * block.indent;
-      final text = serializeInlines(block.spans);
-      return '$indent${block.order}. $text';
-    }
-
-    if (block is QuoteBlock) {
-      final text = serializeInlines(block.spans);
-      return '> $text';
+      return '${_textPrefix(block)}$text${task?.comment ?? ''}';
     }
 
     if (block is CodeBlock) {
-      final lang = block.language.trim();
       final code = block.code;
       final codeNormalized = code.endsWith('\n') ? code : '$code\n';
-      return '```$lang\n$codeNormalized```';
+      return '${_textPrefix(block)}$codeNormalized```';
     }
 
     if (block is HorizontalRuleBlock) {
@@ -107,11 +84,44 @@ class RichDocumentSerializer {
       return formatTable(block.table);
     }
 
-    if (block is ParagraphBlock) {
-      return serializeInlines(block.spans);
-    }
-
     return block.plainText;
+  }
+
+  static String _textPrefix(RichBlock block) => switch (block) {
+    HeadingBlock() => '${'#' * block.level} ',
+    ChecklistItemBlock() =>
+      '${block.markdownPrefix ?? '${'  ' * block.indent}- '}[${block.isChecked ? 'x' : ' '}] ',
+    BulletedListItemBlock() => '${'  ' * block.indent}- ',
+    OrderedListItemBlock() => '${'  ' * block.indent}${block.order}. ',
+    QuoteBlock() => '> ',
+    CodeBlock() => '```${block.language.trim()}\n',
+    _ => '',
+  };
+
+  /// Maps a Visual caret to its position in this serializer's Markdown.
+  int sourceOffsetForPosition(RichDocument document, RichDocumentPosition position) {
+    if (document.blocks.isEmpty) return 0;
+    final blockIndex = position.blockIndex.clamp(0, document.blocks.length - 1);
+    var sourceOffset = 0;
+    for (var index = 0; index < blockIndex; index++) {
+      sourceOffset += _serializeBlock(document.blocks[index]).length + 1;
+    }
+    final block = document.blocks[blockIndex];
+    sourceOffset += _textPrefix(block).length;
+    var remaining = position.offset.clamp(0, block.plainText.length);
+    if (block is CodeBlock) return sourceOffset + remaining;
+    final escapeLiteral = block is ChecklistItemBlock && block.taskMetadata != null;
+    for (final span in block.spans) {
+      final serialized = _serializeSpan(span, escapeLiteral: escapeLiteral);
+      if (remaining <= span.length) {
+        final prefix = span.text.substring(0, remaining);
+        final textOffset = serialized.escaped ? _escapeInlineText(prefix).length : remaining;
+        return sourceOffset + serialized.textStart + textOffset;
+      }
+      sourceOffset += serialized.markdown.length;
+      remaining -= span.length;
+    }
+    return sourceOffset;
   }
 
   /// Serializes a list of [RichInlineSpan] with [TextAttributes] to formatted Markdown.
@@ -120,40 +130,44 @@ class RichDocumentSerializer {
   }) {
     final buffer = StringBuffer();
     for (final span in spans) {
-      buffer.write(_serializeSpan(span, escapeLiteral: escapeLiteral));
+      buffer.write(_serializeSpan(span, escapeLiteral: escapeLiteral).markdown);
     }
     return buffer.toString();
   }
 
-  static String _serializeSpan(RichInlineSpan span, {
+  static String _escapeInlineText(String text) =>
+      text.replaceAllMapped(RegExp(r'[\\`*_{}\[\]<>|~$]'), (m) => '\\${m[0]}');
+
+  static ({String markdown, int textStart, bool escaped}) _serializeSpan(RichInlineSpan span, {
     bool escapeLiteral = false,
   }) {
-    var text = span.text;
     final attr = span.attributes;
-    if (escapeLiteral && !attr.isCode && !attr.hasNoteLink && !attr.hasLink) {
-      text = text.replaceAllMapped(
-        RegExp(r'[\\`*_{}\[\]<>|~$]'),
-        (m) => '\\${m[0]}',
-      );
+    final escaped = escapeLiteral && !attr.isCode && !attr.hasNoteLink && !attr.hasLink;
+    var text = escaped ? _escapeInlineText(span.text) : span.text;
+    var textStart = 0;
+    void wrap(String prefix, String suffix) {
+      text = '$prefix$text$suffix';
+      textStart += prefix.length;
     }
 
     if (attr.isEmpty || text.isEmpty) {
-      return text;
+      return (markdown: text, textStart: textStart, escaped: escaped);
     }
 
     // 1. Inline code: literal delimiters
     if (attr.isCode) {
-      return '`$text`';
+      return (markdown: '`$text`', textStart: 1, escaped: escaped);
     }
 
     // 2. Note Link: [[Target]]
     if (attr.hasNoteLink) {
-      return '[[$text]]';
+      return (markdown: '[[$text]]', textStart: 2, escaped: escaped);
     }
 
     // 3. Tag: #tag
     if (attr.hasTag) {
-      return text.startsWith('#') ? text : '#$text';
+      if (!text.startsWith('#')) wrap('#', '');
+      return (markdown: text, textStart: textStart, escaped: escaped);
     }
 
     // 4. External link: [text](url)
@@ -161,29 +175,29 @@ class RichDocumentSerializer {
       final titleAttr = attr.linkTitle != null && attr.linkTitle!.isNotEmpty
           ? ' "${attr.linkTitle}"'
           : '';
-      text = '[$text](${attr.linkUrl}$titleAttr)';
+      wrap('[', '](${attr.linkUrl}$titleAttr)');
     }
 
     // 5. Highlight: ==text==
     if (attr.isHighlight) {
-      text = '==$text==';
+      wrap('==', '==');
     }
 
     // 6. Strikethrough: ~~text~~
     if (attr.isStrike) {
-      text = '~~$text~~';
+      wrap('~~', '~~');
     }
 
     // 7. Bold & Italic composability
     if (attr.isBold && attr.isItalic) {
-      text = '***$text***';
+      wrap('***', '***');
     } else if (attr.isBold) {
-      text = '**$text**';
+      wrap('**', '**');
     } else if (attr.isItalic) {
-      text = '*$text*';
+      wrap('*', '*');
     }
 
-    return text;
+    return (markdown: text, textStart: textStart, escaped: escaped);
   }
 
   /// Formats a [MarkdownTable] data model into canonical Markdown pipe table text.

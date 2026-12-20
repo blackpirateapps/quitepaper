@@ -171,6 +171,23 @@ void main() {
       expect(controller.typingAttributes.isBold, false);
     });
 
+    test('preserves source caret through frontmatter, CRLF, escapes and a link', () {
+      const source = '---\r\ntitle: Test\r\n---\r\n# Heading\r\n'
+          r'escaped \* and [**label**](https://example.org/label)'
+          '\r\nTail';
+      final fromSource = RichDocumentController(
+        initialMarkdown: source,
+        initialMarkdownCaret: source.indexOf('label') + 2,
+        stripFrontmatter: true,
+      );
+      addTearDown(fromSource.dispose);
+      final position = fromSource.selection.extent;
+      expect(position.blockIndex, 1);
+      expect(position.offset, 'escaped * and la'.length);
+      final markdown = fromSource.toMarkdown();
+      expect(fromSource.markdownCaretOffset, markdown.indexOf('label') + 2);
+    });
+
     test('handleEnter splits block at offset', () {
       controller.setMarkdown('First part Second part');
       final blockId = controller.document.blocks.first.id;

@@ -69,6 +69,8 @@ Seed `1. one`, `2. two` and `3. three` on consecutive lines. Click `two`, press 
 
 ### VE-06 · Medium · Switching between Visual and Markdown resets the writing position
 
+**Fixed.** The Visual and Markdown editors transfer the caret to the corresponding text position when switching modes.
+
 In a note containing a heading, formatted first paragraph, `Second paragraph` and `Last paragraph`, place the caret at the end of `Second paragraph`. Choose **Edit Markdown**. The caret jumps to the end of `Last paragraph`. Choose **Edit Visually**. The caret jumps to the beginning of the heading. The heading, inline formatting and link stay intact through this round trip. The same text position should be retained across the switch where a corresponding position exists.
 
 ## Gaps against Typora
