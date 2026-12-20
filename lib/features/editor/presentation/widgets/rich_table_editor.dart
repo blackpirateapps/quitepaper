@@ -47,6 +47,20 @@ class _RichTableEditorState extends State<RichTableEditor> {
   bool get _editing => _editController != null;
 
   @override
+  void didUpdateWidget(RichTableEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_editing || oldWidget.block.table == widget.block.table) return;
+    // Undo and other document edits can replace the table while it is open.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_editing) return;
+      final markdown = _tableToMarkdown(widget.block.table);
+      if (markdown == _workingMarkdown) return;
+      _workingMarkdown = markdown;
+      _editController!.reloadFrom(TextEditingValue(text: markdown));
+    });
+  }
+
+  @override
   void dispose() {
     _editController?.dispose();
     super.dispose();
@@ -72,7 +86,7 @@ class _RichTableEditorState extends State<RichTableEditor> {
     _editController = MarkdownTableController(
       table: tables.first,
       getDocumentValue: () => TextEditingValue(text: _workingMarkdown),
-      onUpdateDocument: (v) => _workingMarkdown = v.text,
+      onUpdateDocument: (v) => _publishTable(v.text),
       initialPosition: pos,
     );
     setState(() {});
@@ -84,17 +98,19 @@ class _RichTableEditorState extends State<RichTableEditor> {
   }
 
   void _commit() {
-    final working = _workingMarkdown;
-    final original = _tableToMarkdown(widget.block.table);
     _editController?.dispose();
     _editController = null;
-    if (working.trim() != original.trim()) {
-      final tables = _parser.findTables(working);
-      if (tables.isNotEmpty) {
-        widget.controller.updateTable(widget.blockIndex, tables.first);
-      }
-    }
     if (mounted) setState(() {});
+  }
+
+  void _publishTable(String markdown) {
+    if (markdown == _workingMarkdown) return;
+    final table = _parser.findTables(markdown).firstOrNull;
+    if (table == null) return;
+    final index = widget.controller.document.findBlockIndexById(widget.block.id);
+    if (index < 0 || widget.controller.document.blocks[index] is! TableBlock) return;
+    _workingMarkdown = markdown;
+    widget.controller.updateTable(index, table);
   }
 
   Future<void> _openFullScreen() async {
@@ -112,13 +128,9 @@ class _RichTableEditorState extends State<RichTableEditor> {
       setState(() {});
       return;
     }
-    final tables = _parser.findTables(result);
-    if (tables.isNotEmpty) {
-      widget.controller.updateTable(widget.blockIndex, tables.first);
-    }
+    _publishTable(result);
     if (_editing) {
-      _workingMarkdown = result;
-      _editController?.reloadFrom(TextEditingValue(text: result));
+      _editController?.reloadFrom(TextEditingValue(text: _workingMarkdown));
     }
     setState(() {});
   }

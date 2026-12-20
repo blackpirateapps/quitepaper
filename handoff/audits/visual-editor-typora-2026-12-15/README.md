@@ -12,6 +12,8 @@ The Typora comparison uses its published Linux shortcuts and editing behavior. T
 
 ### VE-07 · Critical · Replace All can erase visible note text by editing internal storage keys
 
+**Fixed** in `46cb9fd`. Visual Find and Replace searches editable content and updates the rich document without rewriting its JSON.
+
 1. Open a Visual note with `Before **alpha**`, `- [ ] task` and `Tail` as separate Markdown blocks. Make a body edit, wait for autosave and reopen the note so it loads from the saved rich document.
 2. With the body focused, press `Ctrl+H`. Search for `spans`, a word absent from the visible note. Leave **Replace with** empty.
 3. Click **All** and reopen the note.
@@ -19,6 +21,8 @@ The Typora comparison uses its published Linux shortcuts and editing behavior. T
 The counter shows `1/5` before replacement. The editor reports five replacements, clears all of the visible body text and leaves an empty checklist row. The text is still missing after reopening. The saved JSON has empty keys where the rich-text `spans` keys belonged. Text values remain under those keys, so the built-in renderer can no longer read them. Search and Replace should operate on user-visible text and preserve the document structure. The control case replacing a real word in prose and a checklist succeeded. [Before replacement](replace-hidden-key-before.png) · [After replacement](replace-hidden-key-after.png)
 
 ### VE-01 · High · Uncommitted table cell edits disappear on a source-mode switch
+
+**Fixed.** Inline table edits update the rich document immediately, so they are included in autosave and in the Markdown source when switching modes.
 
 1. Open a Visual note with the fixture below. Choose **Edit inline** on the table and move to `pear` with two `Tab` presses.
 2. Replace `pear` with `plum`. Click in `Tail`, append ` prose` and wait for autosave.

@@ -40,6 +40,9 @@ Linux debug build succeeded.
 - VE-07. Visual Find and Replace searches the live text of prose, lists,
   checklists and code. Replace All updates the rich document in one undo step
   and preserves block structure, inline styles and internal storage keys.
+- VE-01. Inline table cell and layout edits update the rich document as they
+  happen, so autosave and switching to Markdown include the current table.
+  Undo refreshes the table projection when its cell editor is still open.
 
 The Notes Visual editor was tested in Linux Xvfb with native keyboard, mouse
 and clipboard input. The audit includes reproduction steps, screenshots,

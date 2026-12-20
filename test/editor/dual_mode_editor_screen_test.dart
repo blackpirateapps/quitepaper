@@ -18,6 +18,7 @@ import 'package:quitepaper/features/editor/presentation/widgets/rich_text_editor
 import 'package:quitepaper/features/editor/presentation/widgets/rich_checklist_editor.dart';
 import 'package:quitepaper/features/editor/presentation/widgets/rich_editor_surface.dart';
 import 'package:quitepaper/features/editor/presentation/widgets/rich_code_block.dart';
+import 'package:quitepaper/features/editor/presentation/widgets/rich_table_editor.dart';
 import 'package:quitepaper/features/editor/presentation/widgets/quiet_super_editor.dart';
 import 'package:quitepaper/features/notes/application/notes_provider.dart';
 import 'package:quitepaper/features/notes/data/notes_repository.dart';
@@ -175,6 +176,56 @@ void main() {
         await finishTest(tester);
       });
     }
+
+    testWidgets('Visual inline table edits autosave and survive a mode switch',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final now = DateTime.now();
+      final note = Note(
+        id: 'visual-table-autosave',
+        title: 'Fruit',
+        content: 'Before\n\n| Fruit | Qty |\n| --- | ---: |\n| pear | 2 |\n\nTail',
+        createdAt: now,
+        updatedAt: now,
+      );
+      await repository.saveNote(note);
+      await tester.pumpWidget(createEditorApp(note));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Edit inline'));
+      await tester.pumpAndSettle();
+      final cell = find.descendant(
+        of: find.byType(RichTableEditor),
+        matching: find.byType(EditableText),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(tester.widget<EditableText>(cell).controller.text, 'pear');
+      await tester.enterText(cell, 'plum');
+
+      final tail = find.descendant(
+        of: find.byType(RichTextEditor).last,
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(tail, 'Tail prose');
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 800));
+      final saved = (await repository.getNoteById(note.id))!.markdownContent;
+      expect(saved, contains('plum'));
+      expect(saved, contains('Tail prose'));
+
+      for (final action in ['Edit Markdown', 'Edit Visually']) {
+        await tester.tap(find.byTooltip('More options'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+      }
+      final table = tester.widget<RichTableEditor>(find.byType(RichTableEditor));
+      expect(table.block.table.getCell(1, 0)?.trimmedText, 'plum');
+      await finishTest(tester);
+    });
 
     testWidgets('Empty Visual Math insertion connects input and selects the formula', (tester) async {
       final now = DateTime.now();
