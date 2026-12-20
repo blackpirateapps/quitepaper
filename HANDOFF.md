@@ -49,6 +49,9 @@ Linux debug build succeeded.
 - VE-03. Boundary arrow keys transfer the Visual caret between prose,
   checklist and code fields, skipping blocks without a text caret. Vertical
   moves use rendered line boundaries and carry the horizontal position.
+- VE-04. Visual Find paints match ranges using the layout of the live text
+  fields. The active match uses a distinct color and is scrolled into view
+  without moving focus out of the search bar.
 
 The Notes Visual editor was tested in Linux Xvfb with native keyboard, mouse
 and clipboard input. The audit includes reproduction steps, screenshots,

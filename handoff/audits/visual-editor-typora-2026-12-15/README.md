@@ -57,6 +57,8 @@ Using the same three fixtures, click `Before`, press `End`, then `Down` and `Rig
 
 ### VE-04 · Medium · Find shows match counts without marking matches on the page
 
+**Fixed.** Visual Find highlights matches in the live document, distinguishes the active match and scrolls it into view.
+
 Search for `findme` in a Visual note containing `alpha **findme** beta` and `- [ ] task findme`. `Ctrl+F` reported `1/2` and advancing the match changed the counter. Both occurrences kept their existing styling. A newly typed `brandnew` in a separate paragraph also produced an accurate `1/1` count with no visible highlight. The document should show the matching text and distinguish the active match. [Search counter and unmarked result](find-newly-typed.png)
 
 ### VE-05 · Medium · Inserting a numbered item in the middle repeats the following number

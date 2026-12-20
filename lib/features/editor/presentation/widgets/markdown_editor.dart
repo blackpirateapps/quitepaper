@@ -47,6 +47,8 @@ class MarkdownEditor extends StatefulWidget {
     this.scrollPadding = const EdgeInsets.all(20.0),
     this.readOnly = false,
     this.searchQuery,
+    this.visualSearchMatches = const [],
+    this.activeVisualSearchIndex = 0,
     this.onActiveTargetChanged,
     this.onNoteLinkPrompt,
     this.onRichControllerChanged,
@@ -69,6 +71,8 @@ class MarkdownEditor extends StatefulWidget {
   final EdgeInsets scrollPadding;
   final bool readOnly;
   final String? searchQuery;
+  final List<TextRange> visualSearchMatches;
+  final int activeVisualSearchIndex;
   final void Function(TextEditingController controller, FocusNode focusNode)? onActiveTargetChanged;
   final VoidCallback? onNoteLinkPrompt;
   final FocusOnKeyEventCallback? onKeyEvent;
@@ -136,7 +140,6 @@ class MarkdownEditorState extends State<MarkdownEditor> {
         stripFrontmatter: widget.stripFrontmatter,
         onDocumentChanged: _onRichDocumentChanged,
       );
-      _richController!.searchQuery = widget.searchQuery;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) widget.onRichControllerChanged?.call(_richController);
       });
@@ -262,9 +265,6 @@ class MarkdownEditorState extends State<MarkdownEditor> {
       if (_richController != null) {
         if (widget.controller.styles != _richController!.styles) {
           _richController!.styles = widget.controller.styles;
-        }
-        if (widget.searchQuery != _richController!.searchQuery) {
-          _richController!.searchQuery = widget.searchQuery;
         }
       }
     }
@@ -528,7 +528,8 @@ class MarkdownEditorState extends State<MarkdownEditor> {
           focusNode: widget.focusNode,
           readOnly: widget.readOnly,
           hintText: widget.hintText,
-          searchQuery: widget.searchQuery,
+          searchMatches: widget.visualSearchMatches,
+          activeSearchIndex: widget.activeVisualSearchIndex,
           noteId: widget.noteId,
           onActiveTargetChanged: widget.onActiveTargetChanged,
           onKeyEvent: widget.onKeyEvent,

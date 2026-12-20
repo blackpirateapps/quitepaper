@@ -27,7 +27,8 @@ class RichEditorSurface extends StatefulWidget {
     required this.focusNode,
     this.readOnly = false,
     this.hintText = 'Start writing...',
-    this.searchQuery,
+    this.searchMatches = const [],
+    this.activeSearchIndex = 0,
     this.noteId,
     this.onActiveTargetChanged,
     this.onChanged,
@@ -39,7 +40,10 @@ class RichEditorSurface extends StatefulWidget {
   final FocusNode focusNode;
   final bool readOnly;
   final String hintText;
-  final String? searchQuery;
+  final List<TextRange> searchMatches;
+  final int activeSearchIndex;
+
+  TextRange? get activeSearchMatch => searchMatches.elementAtOrNull(activeSearchIndex);
 
   /// Owning note id, used to resolve encrypted `qp://asset` images and provide
   /// gallery context to embedded cards.
@@ -57,6 +61,7 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
   final Map<String, FocusNode> _segmentFocusNodes = {};
   final Map<String, FocusNode> _textTargets = {};
   final Map<FocusNode, RichEditorTextTarget> _fields = {};
+  final Map<int, RichEditorTextTarget> _fieldsByBlock = {};
   final _selectionPaintKey = GlobalKey();
   int? _dragPointer;
   RichEditorTextTarget? _dragOrigin;
@@ -76,6 +81,7 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
         .where((block) => block.id == _lastSelection.extent.blockId)
         .firstOrNull?.runtimeType;
     widget.controller.addListener(_onControllerChanged);
+    _revealActiveMatch();
   }
 
   @override
@@ -85,6 +91,33 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
       oldWidget.controller.removeListener(_onControllerChanged);
       widget.controller.addListener(_onControllerChanged);
     }
+    if (oldWidget.activeSearchMatch != widget.activeSearchMatch) {
+      _revealActiveMatch();
+    }
+  }
+
+  void _revealActiveMatch() {
+    final match = widget.activeSearchMatch;
+    if (match == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.activeSearchMatch != match) return;
+      final position = widget.controller.document.documentPositionAtGlobalOffset(match.start);
+      final field = _fieldsByBlock[position.blockIndex];
+      final editable = field?.editable;
+      final start = field?.toField(position);
+      final length = editable?.text?.toPlainText().length ?? 0;
+      if (editable == null || start == null || start + match.end - match.start > length) return;
+      final boxes = editable.getBoxesForSelection(
+        TextSelection(baseOffset: start, extentOffset: start + match.end - match.start),
+      );
+      if (boxes.isNotEmpty) {
+        editable.showOnScreen(
+          rect: boxes.first.toRect().inflate(12),
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeInOut,
+        );
+      }
+    });
   }
 
   @override
@@ -130,6 +163,9 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
 
   void _registerField(RichEditorTextTarget target) {
     _fields[target.focusNode] = target;
+    for (var index = target.firstBlock; index <= target.lastBlock; index++) {
+      _fieldsByBlock[index] = target;
+    }
   }
 
   KeyEventResult _handleFieldKey(FocusNode node, KeyEvent event) {
@@ -325,6 +361,7 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
     final blocks = widget.controller.document.blocks;
     _textTargets.clear();
     _fields.clear();
+    _fieldsByBlock.clear();
 
     // Segmented layout: Group contiguous text blocks around non-text and checklist elements
     final segments = <Widget>[];
@@ -488,12 +525,17 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
       onPointerCancel: _endDrag,
       child: CustomPaint(
         key: _selectionPaintKey,
-        foregroundPainter: _DocumentSelectionPainter(
+        foregroundPainter: _DocumentRangePainter(
           controller: widget.controller,
           fields: _fields,
+          fieldsByBlock: _fieldsByBlock,
           paintKey: _selectionPaintKey,
-          color: DefaultSelectionStyle.of(context).selectionColor ??
+          selectionColor: DefaultSelectionStyle.of(context).selectionColor ??
               colors.accent.withValues(alpha: 0.28),
+          searchMatches: widget.searchMatches,
+          activeSearchIndex: widget.activeSearchIndex,
+          matchColor: colors.searchHighlight.withValues(alpha: 0.38),
+          activeMatchColor: colors.searchHighlightActive.withValues(alpha: 0.55),
         ),
         child: TextSelectionTheme(
           data: TextSelectionTheme.of(context).copyWith(
@@ -508,45 +550,90 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
   }
 }
 
-class _DocumentSelectionPainter extends CustomPainter {
-  _DocumentSelectionPainter({
+class _DocumentRangePainter extends CustomPainter {
+  _DocumentRangePainter({
     required this.controller,
     required this.fields,
+    required this.fieldsByBlock,
     required this.paintKey,
-    required this.color,
+    required this.selectionColor,
+    required this.searchMatches,
+    required this.activeSearchIndex,
+    required this.matchColor,
+    required this.activeMatchColor,
   }) : super(repaint: controller);
 
   final RichDocumentController controller;
   final Map<FocusNode, RichEditorTextTarget> fields;
+  final Map<int, RichEditorTextTarget> fieldsByBlock;
   final GlobalKey paintKey;
-  final Color color;
+  final Color selectionColor;
+  final List<TextRange> searchMatches;
+  final int activeSearchIndex;
+  final Color matchColor;
+  final Color activeMatchColor;
 
   @override
   void paint(Canvas canvas, Size size) {
     final selection = controller.selection;
-    if (!selection.isDocumentWide) return;
+    if (!selection.isDocumentWide && searchMatches.isEmpty) return;
     final root = paintKey.currentContext?.findRenderObject();
     if (root == null) return;
+    if (searchMatches.isNotEmpty) _paintSearchMatches(canvas, root);
+    if (!selection.isDocumentWide) return;
     final start = selection.start;
     final end = selection.end;
-    final paint = Paint()..color = color;
+    final paint = Paint()..color = selectionColor;
     for (final target in fields.values) {
       if (target.lastBlock < start.blockIndex || target.firstBlock > end.blockIndex) continue;
-      final editable = target.editable;
-      if (editable == null || !editable.hasSize) continue;
-      final length = editable.text?.toPlainText().length ?? 0;
-      final from = (target.toField(start) ?? 0).clamp(0, length);
-      final to = (target.toField(end) ?? length).clamp(from, length);
-      final boxes = editable.getBoxesForSelection(
-        TextSelection(baseOffset: from, extentOffset: to),
-      );
-      final transform = editable.getTransformTo(root);
-      for (final box in boxes) {
-        canvas.drawRect(MatrixUtils.transformRect(transform, box.toRect()), paint);
+      _paintRange(canvas, root, target, target.toField(start) ?? 0, target.toField(end), paint);
+    }
+  }
+
+  void _paintSearchMatches(Canvas canvas, RenderObject root) {
+    final blocks = controller.document.blocks;
+    final paint = Paint();
+    var blockStart = 0;
+    var matchIndex = 0;
+    for (var index = 0; index < blocks.length && matchIndex < searchMatches.length; index++) {
+      final block = blocks[index];
+      final blockEnd = blockStart + block.plainText.length;
+      final field = fieldsByBlock[index];
+      while (matchIndex < searchMatches.length && searchMatches[matchIndex].start <= blockEnd) {
+        final match = searchMatches[matchIndex];
+        if (field != null && match.end <= blockEnd) {
+          final offset = field.toField(RichDocumentPosition(
+            blockIndex: index,
+            blockId: block.id,
+            offset: match.start - blockStart,
+          ));
+          if (offset != null) {
+            paint.color = matchIndex == activeSearchIndex ? activeMatchColor : matchColor;
+            _paintRange(canvas, root, field, offset, offset + match.end - match.start, paint);
+          }
+        }
+        matchIndex++;
       }
+      blockStart = blockEnd + 1;
+    }
+  }
+
+  void _paintRange(Canvas canvas, RenderObject root, RichEditorTextTarget target,
+      int start, int? end, Paint paint) {
+    final editable = target.editable;
+    if (editable == null || !editable.hasSize) return;
+    final length = editable.text?.toPlainText().length ?? 0;
+    final from = start.clamp(0, length);
+    final to = (end ?? length).clamp(from, length);
+    final boxes = editable.getBoxesForSelection(
+      TextSelection(baseOffset: from, extentOffset: to),
+    );
+    final transform = editable.getTransformTo(root);
+    for (final box in boxes) {
+      canvas.drawRect(MatrixUtils.transformRect(transform, box.toRect()), paint);
     }
   }
 
   @override
-  bool shouldRepaint(_DocumentSelectionPainter oldDelegate) => true;
+  bool shouldRepaint(_DocumentRangePainter oldDelegate) => true;
 }

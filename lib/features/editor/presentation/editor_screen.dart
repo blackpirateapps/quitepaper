@@ -2531,6 +2531,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                                     searchQuery: _isSearchVisible
                                         ? _searchQueryController.text
                                         : null,
+                                    visualSearchMatches: _isSearchVisible
+                                        ? _searchMatches
+                                        : const [],
+                                    activeVisualSearchIndex: _currentMatchIndex,
                                      onActiveTargetChanged: (ctrl, fn) {
                                        if (mounted && (_activeTargetController != ctrl || _activeTargetFocusNode != fn)) {
                                          setState(() {
@@ -2539,7 +2543,16 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                                        }
                                      },
                                     onRichControllerChanged: (ctrl) {
+                                      if (_richDocumentController == ctrl) return;
                                       _richDocumentController = ctrl;
+                                      if (_isSearchVisible) {
+                                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                                          if (mounted && _isSearchVisible) {
+                                            _recalculateMatches(_searchQueryController.text);
+                                          }
+                                        });
+                                        WidgetsBinding.instance.ensureVisualUpdate();
+                                      }
                                     },
                                     superController: _superEditorController,
                                     noteId: widget.note.id,

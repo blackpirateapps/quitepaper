@@ -89,8 +89,6 @@ class RichDocumentController extends ChangeNotifier {
 
   MarkdownStyles? styles;
 
-  String? searchQuery;
-
   late RichDocument _document;
   RichDocument get document => _document;
 
