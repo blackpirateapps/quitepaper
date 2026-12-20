@@ -47,7 +47,6 @@ class RichCodeBlock extends StatefulWidget {
 
 class _RichCodeBlockState extends State<RichCodeBlock> {
   late final TextEditingController _codeTextController;
-  final _fieldKey = GlobalKey();
   bool _isSyncing = false;
   bool _copied = false;
 
@@ -198,7 +197,6 @@ class _RichCodeBlockState extends State<RichCodeBlock> {
   Widget build(BuildContext context) {
     final colors = context.appColors;
     widget.onTextTarget?.call(RichEditorTextTarget.single(
-      key: _fieldKey,
       focusNode: widget.focusNode,
       blockIndex: widget.blockIndex,
       blockId: widget.block.id,
@@ -278,7 +276,6 @@ class _RichCodeBlockState extends State<RichCodeBlock> {
             child: Focus(
               onKeyEvent: widget.onKeyEvent,
               child: TextField(
-                key: _fieldKey,
                 inputFormatters: [replaceRichDocumentSelection(widget.controller)],
                 controller: _codeTextController,
                 focusNode: widget.focusNode,

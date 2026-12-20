@@ -119,6 +119,45 @@ void main() {
     expect(controller.toMarkdown(), 'X');
   });
 
+  for (final (structural, editable) in [
+    ('---', null),
+    ('- [ ] task', 'task'),
+    ('```dart\ncode\n```', 'code'),
+  ]) {
+    testWidgets('Visual arrows navigate across $structural', (tester) async {
+      cleanUp(tester);
+      controller.setMarkdown('Before\n$structural\nAfter');
+      await tester.pumpWidget(surface());
+      await tester.pumpAndSettle();
+      await tester.tap(field('Before'));
+      select(0, 6);
+      await tester.pumpAndSettle();
+
+      Future<void> press(LogicalKeyboardKey key, int index, String text) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(controller.selection.extent.blockIndex, index);
+        expect(tester.widget<EditableText>(field(text)).focusNode.hasPrimaryFocus, isTrue);
+      }
+
+      if (editable != null) {
+        await press(LogicalKeyboardKey.arrowDown, 1, editable);
+      }
+      await press(LogicalKeyboardKey.arrowDown, 2, 'After');
+      if (editable != null) {
+        await press(LogicalKeyboardKey.arrowUp, 1, editable);
+      }
+      await press(LogicalKeyboardKey.arrowUp, 0, 'Before');
+
+      select(0, 6);
+      await tester.pumpAndSettle();
+      await press(LogicalKeyboardKey.arrowRight, editable == null ? 2 : 1, editable ?? 'After');
+      expect(controller.selection.extent.offset, 0);
+      await press(LogicalKeyboardKey.arrowLeft, 0, 'Before');
+      expect(controller.selection.extent.offset, 6);
+    });
+  }
+
   testWidgets('CL-12 each Down press and repeat advances focus in 250 tasks', (tester) async {
     cleanUp(tester);
     controller.setMarkdown(List.generate(250, (i) => '- [ ] Task ${i.toString().padLeft(4, '0')}').join('\n'));

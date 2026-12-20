@@ -134,12 +134,21 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
 
   KeyEventResult _handleFieldKey(FocusNode node, KeyEvent event) {
     final result = widget.onKeyEvent?.call(node, event) ?? KeyEventResult.ignored;
-    if (result != KeyEventResult.ignored || event is! KeyDownEvent) return result;
+    if (result != KeyEventResult.ignored ||
+        (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+      return result;
+    }
     final keys = HardwareKeyboard.instance;
     final shortcut = (keys.isControlPressed || keys.isMetaPressed) &&
         !keys.isShiftPressed && !keys.isAltPressed;
     final key = event.logicalKey;
     final controller = widget.controller;
+    if (!keys.isControlPressed && !keys.isMetaPressed &&
+        !keys.isShiftPressed && !keys.isAltPressed &&
+        _moveCaretAcrossFields(key)) {
+      return KeyEventResult.handled;
+    }
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
     if (shortcut && key == LogicalKeyboardKey.keyA) {
       controller.selectEntireDocument();
       return KeyEventResult.handled;
@@ -162,6 +171,86 @@ class _RichEditorSurfaceState extends State<RichEditorSurface> {
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
+  }
+
+  bool _moveCaretAcrossFields(LogicalKeyboardKey key) {
+    final vertical =
+        key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown;
+    final horizontal =
+        key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.arrowRight;
+    if (!horizontal && !vertical) return false;
+    final controller = widget.controller;
+    final backwards = vertical
+        ? key == LogicalKeyboardKey.arrowUp
+        : (key == LogicalKeyboardKey.arrowLeft) ==
+            (Directionality.of(context) == TextDirection.ltr);
+    if (controller.hasDocumentSelection) {
+      final selection = controller.selection;
+      controller.updateSelection(RichDocumentSelection.collapsed(
+        backwards ? selection.start : selection.end,
+      ));
+      return true;
+    }
+    if (widget.readOnly) return false;
+
+    final origin = _fields[FocusManager.instance.primaryFocus];
+    final editable = origin?.editable;
+    final selection = editable?.selection;
+    if (origin == null || editable == null || selection == null ||
+        !selection.isValid || !selection.isCollapsed) {
+      return false;
+    }
+    final current = selection.extent;
+    if (vertical) {
+      final run = editable.startVerticalCaretMovement(current);
+      if (backwards ? run.movePrevious() : run.moveNext()) return false;
+    } else if (current.offset !=
+        (backwards ? 0 : editable.text?.toPlainText().length)) {
+      // Visual list markers occupy field offsets but have no caret stops.
+      final first = origin.toDocument(0);
+      if (!backwards || first == null || current.offset != origin.toField(first)) {
+        return false;
+      }
+    }
+
+    RichEditorTextTarget? destination;
+    for (final field in _fields.values) {
+      if (backwards) {
+        if (field.lastBlock < origin.firstBlock &&
+            (destination == null || field.lastBlock > destination.lastBlock)) {
+          destination = field;
+        }
+      } else if (field.firstBlock > origin.lastBlock &&
+          (destination == null || field.firstBlock < destination.firstBlock)) {
+        destination = field;
+      }
+    }
+    if (destination == null) return false;
+    final blocks = controller.document.blocks;
+    final originBoundary = backwards ? origin.firstBlock : origin.lastBlock;
+    final destinationBoundary = backwards ? destination.lastBlock : destination.firstBlock;
+    if (vertical && (destinationBoundary - originBoundary).abs() == 1 &&
+        blocks[originBoundary] is ChecklistItemBlock &&
+        blocks[destinationBoundary] is ChecklistItemBlock) {
+      // Contiguous checklist rows reuse the existing native input connection.
+      return false;
+    }
+
+    final destEditable = destination.editable;
+    if (destEditable == null) return false;
+    var offset = backwards ? destEditable.text?.toPlainText().length ?? 0 : 0;
+    if (vertical) {
+      final caret = editable.getLocalRectForCaret(current);
+      final edge = destEditable.getLocalRectForCaret(TextPosition(offset: offset));
+      offset = destEditable.getPositionForPoint(Offset(
+        editable.localToGlobal(caret.center).dx,
+        destEditable.localToGlobal(edge.center).dy,
+      )).offset;
+    }
+    final position = destination.toDocument(offset);
+    if (position == null) return false;
+    controller.updateSelection(RichDocumentSelection.collapsed(position));
+    return true;
   }
 
   ({RichEditorTextTarget target, RichDocumentPosition position})? _positionAt(

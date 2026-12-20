@@ -46,6 +46,9 @@ Linux debug build succeeded.
 - VE-02. Visual Select All and cross-field mouse drags store a single rich
   document selection. The surface paints the selected text across its fields
   and uses that range for clipboard commands, deletion and inline formatting.
+- VE-03. Boundary arrow keys transfer the Visual caret between prose,
+  checklist and code fields, skipping blocks without a text caret. Vertical
+  moves use rendered line boundaries and carry the horizontal position.
 
 The Notes Visual editor was tested in Linux Xvfb with native keyboard, mouse
 and clipboard input. The audit includes reproduction steps, screenshots,

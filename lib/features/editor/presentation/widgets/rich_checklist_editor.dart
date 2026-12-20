@@ -681,7 +681,6 @@ class _RichChecklistEditorState extends State<RichChecklistEditor> {
       final fn = _focusNodes[block.id];
       if (ctrl == null || fn == null) continue;
       widget.onTextTarget?.call(RichEditorTextTarget.single(
-        key: ctrl.fieldKey,
         focusNode: fn,
         blockIndex: blockIdx,
         blockId: block.id,

@@ -58,7 +58,6 @@ class RichTextEditor extends StatefulWidget {
 
 class _RichTextEditorState extends State<RichTextEditor> {
   late final _RichTextEditingController _textController;
-  final _fieldKey = GlobalKey();
   bool _isInternalUpdate = false;
 
   @override
@@ -231,7 +230,6 @@ class _RichTextEditorState extends State<RichTextEditor> {
     final indices = _textController.effectiveIndices;
     if (indices.isNotEmpty) {
       widget.onTextTarget?.call(RichEditorTextTarget(
-        key: _fieldKey,
         focusNode: widget.focusNode,
         firstBlock: indices.first,
         lastBlock: indices.last,
@@ -303,7 +301,6 @@ class _RichTextEditorState extends State<RichTextEditor> {
           },
         },
         child: TextField(
-          key: _fieldKey,
           inputFormatters: [replaceRichDocumentSelection(widget.controller)],
           controller: _textController,
           focusNode: widget.focusNode,

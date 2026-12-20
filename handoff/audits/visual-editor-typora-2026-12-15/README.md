@@ -51,6 +51,8 @@ The clipboard contained `Before\n`. Backspace removed the first segment and left
 
 ### VE-03 · Medium · Arrow navigation stops at structural blocks
 
+**Fixed.** Arrow navigation crosses field boundaries in both directions, enters editable checklist and code fields, and skips dividers.
+
 Using the same three fixtures, click `Before`, press `End`, then `Down` and `Right`. Focus remains in the first prose field at its trailing boundary. Click the start of the field below the block and press `Up` and `Left`. Focus remains below. The divider, task and code fixtures all reproduced the boundary. A writer should be able to reach the next editable target by keyboard, including skipping over a non-editable divider.
 
 ### VE-04 · Medium · Find shows match counts without marking matches on the page

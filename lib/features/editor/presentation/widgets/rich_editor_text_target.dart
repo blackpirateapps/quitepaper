@@ -10,7 +10,6 @@ import '../../domain/document_selection.dart';
 /// A text field's layout and its mapping to the Visual document.
 class RichEditorTextTarget {
   const RichEditorTextTarget({
-    required this.key,
     required this.focusNode,
     required this.firstBlock,
     required this.lastBlock,
@@ -19,13 +18,11 @@ class RichEditorTextTarget {
   });
 
   factory RichEditorTextTarget.single({
-    required GlobalKey key,
     required FocusNode focusNode,
     required int blockIndex,
     required String blockId,
   }) =>
       RichEditorTextTarget(
-        key: key,
         focusNode: focusNode,
         firstBlock: blockIndex,
         lastBlock: blockIndex,
@@ -37,28 +34,14 @@ class RichEditorTextTarget {
         toField: (position) => position.blockId == blockId ? position.offset : null,
       );
 
-  final GlobalKey key;
   final FocusNode focusNode;
   final int firstBlock;
   final int lastBlock;
   final RichDocumentPosition? Function(int) toDocument;
   final int? Function(RichDocumentPosition) toField;
 
-  RenderEditable? get editable {
-    RenderEditable? result;
-    void visit(RenderObject object) {
-      if (result != null) return;
-      if (object is RenderEditable) {
-        result = object;
-      } else {
-        object.visitChildren(visit);
-      }
-    }
-
-    final root = key.currentContext?.findRenderObject();
-    if (root != null) visit(root);
-    return result;
-  }
+  RenderEditable? get editable =>
+      focusNode.context?.findAncestorStateOfType<EditableTextState>()?.renderEditable;
 }
 
 /// Routes an IME edit through the document while a cross-field selection is active.
