@@ -115,6 +115,7 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
 
   Uint8List? _activePdfBytes;
   bool _isLoading = true;
+  bool _isPdfLoaded = false;
   String? _pdfLoadError;
   bool _pdfNeedsPassword = false;
   bool _pdfHasOpenPassword = false;
@@ -206,6 +207,7 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
     final bytes = annotatedBytes ?? docInfo.pdfBytes;
     setState(() {
       _pdfLoadError = null;
+      _isPdfLoaded = false;
       _pdfNeedsPassword = false;
       _pdfHasOpenPassword = false;
       _canSavePdfAnnotations = true;
@@ -225,7 +227,10 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
 
   Future<void> _loadDocument() async {
     if (!mounted) return;
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _isPdfLoaded = false;
+    });
     final service = ref.read(documentServiceProvider);
     final res = await service.resolveDocument(widget.documentId);
     if (!mounted) return;
@@ -565,6 +570,59 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
 
     if (query != null && query.isNotEmpty) {
       _activateDocumentSearch(query);
+    }
+  }
+
+  Future<void> _showGoToPageDialog() async {
+    if (!_isPdfLoaded) return;
+    _clearSelectionState();
+    final formKey = GlobalKey<FormState>();
+    var input = '';
+
+    final page = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) {
+        void submit() {
+          if (formKey.currentState!.validate()) {
+            Navigator.of(dialogContext).pop(int.parse(input.trim(), radix: 10));
+          }
+        }
+
+        return AlertDialog(
+          title: const Text('Go to page'),
+          content: Form(
+            key: formKey,
+            child: TextFormField(
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: 'Page number',
+                hintText: '1–$_pageCount',
+              ),
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.go,
+              onChanged: (value) => input = value,
+              onFieldSubmitted: (_) => submit(),
+              validator: (value) {
+                final page = int.tryParse(value?.trim() ?? '', radix: 10);
+                if (page == null || page < 1 || page > _pageCount) {
+                  return 'Enter a page from 1 to $_pageCount.';
+                }
+                return null;
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(onPressed: submit, child: const Text('Go')),
+          ],
+        );
+      },
+    );
+    if (mounted && _isPdfLoaded && page != null) {
+      _pdfViewerController.jumpToPage(page);
     }
   }
 
@@ -1288,12 +1346,20 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                       ValueListenableBuilder<int>(
                         valueListenable: _selectedPageIndexNotifier,
                         builder: (context, pageIndex, _) {
-                          return Text(
+                          final pageInfo = Text(
                             'Page ${pageIndex + 1} of $_pageCount ($_pageCount ${_pageCount == 1 ? 'page' : 'pages'}) • ${_formatByteSize(docInfo.byteSize)}',
                             style: TextStyle(
                               fontSize: 12,
                               color: colors.textSecondary,
                               fontWeight: FontWeight.normal,
+                            ),
+                          );
+                          if (!_isPdfLoaded) return pageInfo;
+                          return Tooltip(
+                            message: 'Go to page',
+                            child: InkWell(
+                              onTap: _showGoToPageDialog,
+                              child: pageInfo,
                             ),
                           );
                         },
@@ -1485,6 +1551,9 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                   case 'search':
                     _showSearchPrompt();
                     break;
+                  case 'go_to_page':
+                    _showGoToPageDialog();
+                    break;
                   case 'save_annotations':
                     _manualSaveAnnotations();
                     break;
@@ -1544,6 +1613,17 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                       Icon(Icons.search_rounded, size: 18),
                       SizedBox(width: 12),
                       Expanded(child: Text('Search in Document')),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'go_to_page',
+                  enabled: _isPdfLoaded,
+                  child: const Row(
+                    children: [
+                      Icon(Icons.numbers_rounded, size: 18),
+                      SizedBox(width: 12),
+                      Expanded(child: Text('Go to page')),
                     ],
                   ),
                 ),
@@ -1850,6 +1930,7 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                                 final security = details.document.security;
                                 setState(() {
                                   _pageCount = details.document.pages.count;
+                                  _isPdfLoaded = true;
                                   _pdfNeedsPassword = false;
                                   // Some Android renderers load an unprotected
                                   // copy in memory. Saving it would drop the PDF password.
@@ -1863,6 +1944,7 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                             onDocumentLoadFailed: (details) {
                               if (!mounted) return;
                               setState(() {
+                                _isPdfLoaded = false;
                                 _hideFloatingSelectionMenu();
                                 if (details.error == 'Empty Password Error' ||
                                     details.error == 'Invalid Password Error') {

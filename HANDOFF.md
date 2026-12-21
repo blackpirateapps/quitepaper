@@ -23,6 +23,12 @@ hidden for protected files because its renderer opens the PDF independently.
 Annotation saving is disabled when the renderer can only edit an unprotected
 copy in memory.
 
+## PDF page navigation — December 21, 2026
+
+Readers can choose Go to page from Document options or tap the page count in
+the header. The dialog validates one-based page numbers against the loaded
+PDF and updates the page count and thumbnail selection through the viewer.
+
 ## PR #21 Rust dependency checks — December 20, 2026
 
 The watched import workflow audits the shared Rust lockfile, including CLI

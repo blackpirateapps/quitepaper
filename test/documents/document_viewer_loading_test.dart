@@ -106,7 +106,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
     },
   );
-  testWidgets('header replaces stale metadata with the loaded PDF page total', (
+  testWidgets('Go to page validates against the loaded PDF page total', (
     tester,
   ) async {
     final platform = PdfViewerPlatform.instance as FakePdfViewerPlatform;
@@ -122,7 +122,7 @@ void main() {
     final viewer = tester.widget<SfPdfViewer>(find.byType(SfPdfViewer));
     for (
       var attempt = 0;
-      attempt < 40 && viewer.controller!.pageCount == 0;
+      attempt < 40 && find.byTooltip('Go to page').evaluate().isEmpty;
       attempt++
     ) {
       await tester.runAsync(
@@ -131,11 +131,38 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(viewer.controller!.pageCount, 4);
-    viewer.controller!.jumpToPage(4);
+    expect(find.byTooltip('Go to page'), findsOneWidget);
+    await tester.tap(find.byTooltip('Document options'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Go to page'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    final pageField = find.byType(TextFormField);
+    expect(pageField, findsOneWidget);
+    for (final invalidPage in ['0', '5', '1.5']) {
+      await tester.enterText(pageField, invalidPage);
+      await tester.tap(find.text('Go'));
+      await tester.pump();
+      expect(find.text('Enter a page from 1 to 4.'), findsOneWidget);
+      expect(viewer.controller!.pageNumber, 1);
+    }
+    await tester.enterText(pageField, '4');
+    await tester.testTextInput.receiveAction(TextInputAction.go);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
+    expect(viewer.controller!.pageNumber, 4);
     expect(find.textContaining('Page 4 of 4 (4 pages)'), findsOneWidget);
     expect(find.textContaining('Page 4 of 1'), findsNothing);
+    await tester.tap(find.textContaining('Page 4 of 4 (4 pages)'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(pageField, findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(viewer.controller!.pageNumber, 4);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 600));
   });
