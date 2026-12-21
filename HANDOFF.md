@@ -8,6 +8,12 @@ Welcome to **Quiet Paper**! This repository is an offline-first notes applicatio
 
 ---
 
+## PDF text selection — December 21, 2026
+
+The PDF canvas uses a translucent accent selection so text remains readable on
+rasterized pages. The selection toolbar uses Flutter's Material overflow menu
+on narrow screens and keeps all copy, markup, note and search actions.
+
 ## PR #21 Rust dependency checks — December 20, 2026
 
 The watched import workflow audits the shared Rust lockfile, including CLI

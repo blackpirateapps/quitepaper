@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1797,57 +1796,65 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                   children: [
                     Positioned.fill(
                       child: RepaintBoundary(
-                        child: SfPdfViewer(
-                          source:
-                              _cachedPdfSource ??
-                              BytePDFSource(_activePdfBytes!),
-                          key: _pdfViewerStateKey,
-                          controller: _pdfViewerController,
-                          undoController: _undoHistoryController,
-                          pageLayoutMode: _pageLayoutMode,
-                          interactionMode: _effectiveInteractionMode,
-                          maxZoomLevel: kPdfViewerMaxZoomLevel,
-                          canShowScrollHead: isDesktop,
-                          canShowScrollStatus: isDesktop,
-                          enableTextSelection: true,
-                          canShowTextSelectionMenu: false,
-                          enableDoubleTapZooming: false,
-                          canShowPaginationDialog: true,
-                          currentSearchTextHighlightColor: colors.accent
-                              .withValues(alpha: 0.6),
-                          otherSearchTextHighlightColor: colors.accent
-                              .withValues(alpha: 0.25),
-                          initialPageNumber:
-                              (widget.initialPageIndex >= 0
-                                  ? widget.initialPageIndex
-                                  : 0) +
-                              1,
-                          onZoomLevelChanged: (details) {
-                            _zoomLevelNotifier.value = details.newZoomLevel;
-                            _hideFloatingSelectionMenu();
-                          },
-                          onDocumentLoaded: (details) {
-                            if (mounted) {
-                              setState(() {
-                                _pageCount = details.document.pages.count;
-                              });
-                            }
-                          },
-                          onDocumentLoadFailed: (details) {
-                            if (!mounted) return;
-                            setState(() {
-                              _pdfLoadError = details.description;
+                        child: TextSelectionTheme(
+                          data: TextSelectionTheme.of(context).copyWith(
+                            // The PDF viewer paints selection over the page raster.
+                            selectionColor: colors.accent.withValues(
+                              alpha: 0.28,
+                            ),
+                          ),
+                          child: SfPdfViewer(
+                            source:
+                                _cachedPdfSource ??
+                                BytePDFSource(_activePdfBytes!),
+                            key: _pdfViewerStateKey,
+                            controller: _pdfViewerController,
+                            undoController: _undoHistoryController,
+                            pageLayoutMode: _pageLayoutMode,
+                            interactionMode: _effectiveInteractionMode,
+                            maxZoomLevel: kPdfViewerMaxZoomLevel,
+                            canShowScrollHead: isDesktop,
+                            canShowScrollStatus: isDesktop,
+                            enableTextSelection: true,
+                            canShowTextSelectionMenu: false,
+                            enableDoubleTapZooming: false,
+                            canShowPaginationDialog: true,
+                            currentSearchTextHighlightColor: colors.accent
+                                .withValues(alpha: 0.6),
+                            otherSearchTextHighlightColor: colors.accent
+                                .withValues(alpha: 0.25),
+                            initialPageNumber:
+                                (widget.initialPageIndex >= 0
+                                    ? widget.initialPageIndex
+                                    : 0) +
+                                1,
+                            onZoomLevelChanged: (details) {
+                              _zoomLevelNotifier.value = details.newZoomLevel;
                               _hideFloatingSelectionMenu();
-                            });
-                          },
-                          onPageChanged: (details) {
-                            _selectedPageIndexNotifier.value =
-                                details.newPageNumber - 1;
-                          },
-                          onTextSelectionChanged: _handleTextSelectionChanged,
-                          onAnnotationAdded: (_) => _onAnnotationMutated(),
-                          onAnnotationEdited: (_) => _onAnnotationMutated(),
-                          onAnnotationRemoved: (_) => _onAnnotationMutated(),
+                            },
+                            onDocumentLoaded: (details) {
+                              if (mounted) {
+                                setState(() {
+                                  _pageCount = details.document.pages.count;
+                                });
+                              }
+                            },
+                            onDocumentLoadFailed: (details) {
+                              if (!mounted) return;
+                              setState(() {
+                                _pdfLoadError = details.description;
+                                _hideFloatingSelectionMenu();
+                              });
+                            },
+                            onPageChanged: (details) {
+                              _selectedPageIndexNotifier.value =
+                                  details.newPageNumber - 1;
+                            },
+                            onTextSelectionChanged: _handleTextSelectionChanged,
+                            onAnnotationAdded: (_) => _onAnnotationMutated(),
+                            onAnnotationEdited: (_) => _onAnnotationMutated(),
+                            onAnnotationRemoved: (_) => _onAnnotationMutated(),
+                          ),
                         ),
                       ),
                     ),
@@ -2080,148 +2087,75 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
 
-    final mediaQuery = MediaQuery.of(context);
-    final screenSize = mediaQuery.size;
-
-    const double menuHeight = 44.0;
-    final double maxMenuWidth = math.min(540.0, screenSize.width - 24.0);
-
-    // Determine vertical position: prefer above, fallback to below
-    double top = region.top - menuHeight - 10.0;
-    if (top < mediaQuery.padding.top + kToolbarHeight) {
-      top = region.bottom + 10.0;
-    }
-    if (top + menuHeight >
-        screenSize.height - mediaQuery.padding.bottom - 10.0) {
-      top = math.max(
-        10.0,
-        screenSize.height - menuHeight - mediaQuery.padding.bottom - 10.0,
-      );
-    }
-
-    // Determine horizontal position: center on selected text, clamp within screen
-    double left = region.center.dx - (maxMenuWidth / 2);
-    left = left.clamp(
-      12.0,
-      math.max(12.0, screenSize.width - maxMenuWidth - 12.0),
-    );
-
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final colors = context.appColors;
-
-    _selectionOverlayEntry = OverlayEntry(
-      maintainState: true,
-      builder: (overlayContext) {
-        return Positioned(
-          top: top,
-          left: left,
-          child: Material(
-            color: Colors.transparent,
-            child: Container(
-              height: menuHeight,
-              constraints: BoxConstraints(maxWidth: maxMenuWidth),
-              decoration: BoxDecoration(
-                color: colors.surface,
-                borderRadius: BorderRadius.circular(24.0),
-                border: Border.all(color: colors.divider, width: 0.8),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.14),
-                    blurRadius: 18,
-                    offset: const Offset(0, 5),
-                  ),
-                ],
+    final actions = <({String label, VoidCallback onPressed})>[
+      (
+        label: 'Copy',
+        onPressed: () async {
+          _clearSelectionState();
+          await Clipboard.setData(ClipboardData(text: selectedText));
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Text copied to clipboard'),
+                duration: Duration(seconds: 2),
+                behavior: SnackBarBehavior.floating,
               ),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _buildSelectionActionItem(
-                      icon: Icons.copy_rounded,
-                      label: 'Copy',
-                      colors: colors,
-                      onTap: () async {
-                        await Clipboard.setData(
-                          ClipboardData(text: selectedText),
-                        );
-                        _clearSelectionState();
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Text copied to clipboard'),
-                              duration: Duration(seconds: 2),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                    _buildMenuDivider(colors),
-                    _buildSelectionActionItem(
-                      icon: Icons.border_color_rounded,
-                      label: 'Highlight',
-                      iconColor: const Color(0xFFE5A000),
-                      colors: colors,
-                      onTap: () =>
-                          _applyTextMarkup(PdfAnnotationMode.highlight),
-                    ),
-                    _buildSelectionActionItem(
-                      icon: Icons.format_underlined_rounded,
-                      label: 'Underline',
-                      colors: colors,
-                      onTap: () =>
-                          _applyTextMarkup(PdfAnnotationMode.underline),
-                    ),
-                    _buildSelectionActionItem(
-                      icon: Icons.format_strikethrough_rounded,
-                      label: 'Strike',
-                      colors: colors,
-                      onTap: () =>
-                          _applyTextMarkup(PdfAnnotationMode.strikethrough),
-                    ),
-                    _buildSelectionActionItem(
-                      icon: Icons.waves_rounded,
-                      label: 'Squiggly',
-                      colors: colors,
-                      onTap: () => _applyTextMarkup(PdfAnnotationMode.squiggly),
-                    ),
-                    _buildMenuDivider(colors),
-                    _buildSelectionActionItem(
-                      icon: Icons.sticky_note_2_outlined,
-                      label: 'Note',
-                      iconColor: colors.accent,
-                      colors: colors,
-                      onTap: () {
-                        final lines =
-                            _pdfViewerStateKey.currentState
-                                ?.getSelectedTextLines() ??
-                            [];
-                        _clearSelectionState();
-                        _promptAddStickyNoteForSelection(lines, selectedText);
-                      },
-                    ),
-                    _buildMenuDivider(colors),
-                    _buildSelectionActionItem(
-                      icon: Icons.search_rounded,
-                      label: 'Search',
-                      colors: colors,
-                      onTap: () {
-                        final query = selectedText.trim();
-                        _clearSelectionState();
-                        if (query.isNotEmpty) {
-                          _activateDocumentSearch(query);
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            );
+          }
+        },
+      ),
+      (
+        label: 'Highlight',
+        onPressed: () => _applyTextMarkup(PdfAnnotationMode.highlight),
+      ),
+      (
+        label: 'Underline',
+        onPressed: () => _applyTextMarkup(PdfAnnotationMode.underline),
+      ),
+      (
+        label: 'Strike',
+        onPressed: () => _applyTextMarkup(PdfAnnotationMode.strikethrough),
+      ),
+      (
+        label: 'Squiggly',
+        onPressed: () => _applyTextMarkup(PdfAnnotationMode.squiggly),
+      ),
+      (
+        label: 'Note',
+        onPressed: () {
+          final lines =
+              _pdfViewerStateKey.currentState?.getSelectedTextLines() ?? [];
+          _clearSelectionState();
+          _promptAddStickyNoteForSelection(lines, selectedText);
+        },
+      ),
+      (
+        label: 'Search',
+        onPressed: () {
+          _clearSelectionState();
+          _activateDocumentSearch(selectedText.trim());
+        },
+      ),
+    ];
+    final overlayBox = overlay.context.findRenderObject() as RenderBox;
+    final centerX = region.center.dx;
+    final buttons = [
+      for (final (index, action) in actions.indexed)
+        TextSelectionToolbarTextButton(
+          padding: TextSelectionToolbarTextButton.getPadding(
+            index,
+            actions.length,
           ),
-        );
-      },
+          onPressed: action.onPressed,
+          child: Text(action.label),
+        ),
+    ];
+    _selectionOverlayEntry = OverlayEntry(
+      builder: (context) => TextSelectionToolbar(
+        anchorAbove: overlayBox.globalToLocal(Offset(centerX, region.top)),
+        anchorBelow: overlayBox.globalToLocal(Offset(centerX, region.bottom)),
+        children: buttons,
+      ),
     );
 
     overlay.insert(_selectionOverlayEntry!);
@@ -2233,49 +2167,6 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
       _selectionOverlayEntry!.dispose();
       _selectionOverlayEntry = null;
     }
-  }
-
-  Widget _buildMenuDivider(AppColors colors) {
-    return Container(
-      width: 0.8,
-      height: 18,
-      margin: const EdgeInsets.symmetric(horizontal: 4),
-      color: colors.divider,
-    );
-  }
-
-  Widget _buildSelectionActionItem({
-    required IconData icon,
-    required String label,
-    required AppColors colors,
-    required VoidCallback onTap,
-    Color? iconColor,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 15, color: iconColor ?? colors.textPrimary),
-              const SizedBox(width: 4),
-              Text(
-                label,
-                style: AppTypography.caption.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: colors.textPrimary,
-                  fontSize: 12,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   IconData _getAnnotationIcon(PdfAnnotationMode mode) {
