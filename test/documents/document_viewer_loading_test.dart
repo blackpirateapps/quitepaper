@@ -1,5 +1,9 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+// Syncfusion exposes these document types through its viewer callbacks.
+// ignore: depend_on_referenced_packages
+import 'package:syncfusion_flutter_pdf/pdf.dart' as sf;
 import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 import 'package:syncfusion_pdfviewer_platform_interface/pdfviewer_platform_interface.dart';
 import '../pdf/syncfusion_pdf_page_renderer_test.dart'
@@ -16,6 +20,61 @@ void main() {
     addTearDown(() => PdfViewerPlatform.instance = previous);
   });
 
+  testWidgets(
+    'a password-protected PDF supports cancel, incorrect password, and retry',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const password = 'open the test PDF';
+      final document = sf.PdfDocument();
+      document.pages.add();
+      document.security.userPassword = password;
+      final bytes = Uint8List.fromList(document.saveSync());
+      document.dispose();
+
+      await openSaveViewer(tester, SaveService(), pdfBytes: bytes);
+      final passwordField = find.byType(TextFormField);
+      expect(passwordField, findsOneWidget);
+      expect(find.text('Document Unavailable'), findsNothing);
+
+      await tester.tap(find.text('CANCEL', findRichText: true));
+      await tester.pumpAndSettle();
+      expect(passwordField, findsNothing);
+      await tester.tap(find.text('Enter PDF password'));
+      await tester.pumpAndSettle();
+      expect(passwordField, findsOneWidget);
+
+      await tester.enterText(passwordField, 'incorrect');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Invalid Password'), findsOneWidget);
+      expect(find.byType(SfPdfViewer), findsOneWidget);
+
+      await tester.enterText(passwordField, password);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      for (
+        var attempt = 0;
+        attempt < 20 && find.text('Enter PDF password').evaluate().isNotEmpty;
+        attempt++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(passwordField, findsNothing);
+      expect(find.text('Enter PDF password'), findsNothing);
+      expect(find.textContaining('Page 1 of 1'), findsOneWidget);
+      final viewer = tester.widget<SfPdfViewer>(find.byType(SfPdfViewer));
+      expect(viewer.controller!.pageCount, 1);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 600));
+    },
+  );
   testWidgets(
     'PDF load failure shows error and Try Again reloads the document',
     (tester) async {

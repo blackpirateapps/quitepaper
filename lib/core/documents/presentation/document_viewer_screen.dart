@@ -116,6 +116,9 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
   Uint8List? _activePdfBytes;
   bool _isLoading = true;
   String? _pdfLoadError;
+  bool _pdfNeedsPassword = false;
+  bool _pdfHasOpenPassword = false;
+  bool _canSavePdfAnnotations = true;
   bool _hasAnnotatedDerivative = false;
   Future<Uint8List>? _pendingAnnotationSave;
   int _annotationRevision = 0;
@@ -203,6 +206,9 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
     final bytes = annotatedBytes ?? docInfo.pdfBytes;
     setState(() {
       _pdfLoadError = null;
+      _pdfNeedsPassword = false;
+      _pdfHasOpenPassword = false;
+      _canSavePdfAnnotations = true;
       _pdfViewerStateKey = GlobalKey<SfPdfViewerState>();
       _hasAnnotatedDerivative = annotatedBytes != null;
       _activePdfBytes = bytes;
@@ -570,7 +576,7 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
   }
 
   void _onAnnotationMutated() {
-    if (!mounted) return;
+    if (!mounted || !_canSavePdfAnnotations) return;
     _annotationRevision++;
     _isDirtyNotifier.value = true;
   }
@@ -645,6 +651,7 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
 
   /// Explicitly persists annotations with user feedback.
   Future<void> _manualSaveAnnotations() async {
+    if (_pdfNeedsPassword || !_canSavePdfAnnotations) return;
     try {
       await _persistAnnotations();
       if (mounted) {
@@ -1271,7 +1278,9 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              if (docInfo != null && _pdfLoadError == null)
+              if (docInfo != null &&
+                  _pdfLoadError == null &&
+                  !_pdfNeedsPassword)
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -1353,7 +1362,7 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
             ],
           ),
           actions: [
-            if (isBigScreen && !compactToolbar)
+            if (isBigScreen && !compactToolbar && !_pdfHasOpenPassword)
               ValueListenableBuilder<bool>(
                 valueListenable: _isThumbnailSidebarOpenNotifier,
                 builder: (context, isOpen, _) {
@@ -1389,7 +1398,9 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                   ? colors.accent
                   : null,
               tooltip: 'Annotation Tools',
-              onPressed: _showAnnotationToolsModal,
+              onPressed: _pdfNeedsPassword || !_canSavePdfAnnotations
+                  ? null
+                  : _showAnnotationToolsModal,
             ),
             if (!compactToolbar) ...[
               IconButton(
@@ -1537,9 +1548,10 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                   ),
                 ),
                 if (_hasAnnotatedDerivative || _isDirty) ...[
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'save_annotations',
-                    child: Row(
+                    enabled: !_pdfNeedsPassword && _canSavePdfAnnotations,
+                    child: const Row(
                       children: [
                         Icon(Icons.save_outlined, size: 18),
                         SizedBox(width: 12),
@@ -1751,7 +1763,7 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (isBigScreen) ...[
+              if (isBigScreen && !_pdfHasOpenPassword) ...[
                 ValueListenableBuilder<bool>(
                   valueListenable: _isThumbnailSidebarOpenNotifier,
                   builder: (context, isOpen, _) {
@@ -1817,6 +1829,7 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                             canShowScrollStatus: isDesktop,
                             enableTextSelection: true,
                             canShowTextSelectionMenu: false,
+                            canShowPasswordDialog: true,
                             enableDoubleTapZooming: false,
                             canShowPaginationDialog: true,
                             currentSearchTextHighlightColor: colors.accent
@@ -1834,16 +1847,31 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                             },
                             onDocumentLoaded: (details) {
                               if (mounted) {
+                                final security = details.document.security;
                                 setState(() {
                                   _pageCount = details.document.pages.count;
+                                  _pdfNeedsPassword = false;
+                                  // Some Android renderers load an unprotected
+                                  // copy in memory. Saving it would drop the PDF password.
+                                  _canSavePdfAnnotations =
+                                      !_pdfHasOpenPassword ||
+                                      security.userPassword.isNotEmpty ||
+                                      security.ownerPassword.isNotEmpty;
                                 });
                               }
                             },
                             onDocumentLoadFailed: (details) {
                               if (!mounted) return;
                               setState(() {
-                                _pdfLoadError = details.description;
                                 _hideFloatingSelectionMenu();
+                                if (details.error == 'Empty Password Error' ||
+                                    details.error == 'Invalid Password Error') {
+                                  // Syncfusion prompts and retries on this viewer instance.
+                                  _pdfHasOpenPassword = true;
+                                  _pdfNeedsPassword = true;
+                                } else {
+                                  _pdfLoadError = details.description;
+                                }
                               });
                             },
                             onPageChanged: (details) {
@@ -1858,7 +1886,20 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                         ),
                       ),
                     ),
-                    if (_activeAnnotationMode == PdfAnnotationMode.none)
+                    if (_pdfNeedsPassword)
+                      Positioned(
+                        bottom: AppSpacing.md,
+                        left: 0,
+                        right: 0,
+                        child: Center(
+                          child: OutlinedButton.icon(
+                            onPressed: _loadDocument,
+                            icon: const Icon(Icons.lock_outline),
+                            label: const Text('Enter PDF password'),
+                          ),
+                        ),
+                      )
+                    else if (_activeAnnotationMode == PdfAnnotationMode.none)
                       Positioned(
                         right: AppSpacing.md,
                         bottom: AppSpacing.md,
@@ -2104,31 +2145,33 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
           }
         },
       ),
-      (
-        label: 'Highlight',
-        onPressed: () => _applyTextMarkup(PdfAnnotationMode.highlight),
-      ),
-      (
-        label: 'Underline',
-        onPressed: () => _applyTextMarkup(PdfAnnotationMode.underline),
-      ),
-      (
-        label: 'Strike',
-        onPressed: () => _applyTextMarkup(PdfAnnotationMode.strikethrough),
-      ),
-      (
-        label: 'Squiggly',
-        onPressed: () => _applyTextMarkup(PdfAnnotationMode.squiggly),
-      ),
-      (
-        label: 'Note',
-        onPressed: () {
-          final lines =
-              _pdfViewerStateKey.currentState?.getSelectedTextLines() ?? [];
-          _clearSelectionState();
-          _promptAddStickyNoteForSelection(lines, selectedText);
-        },
-      ),
+      if (_canSavePdfAnnotations) ...[
+        (
+          label: 'Highlight',
+          onPressed: () => _applyTextMarkup(PdfAnnotationMode.highlight),
+        ),
+        (
+          label: 'Underline',
+          onPressed: () => _applyTextMarkup(PdfAnnotationMode.underline),
+        ),
+        (
+          label: 'Strike',
+          onPressed: () => _applyTextMarkup(PdfAnnotationMode.strikethrough),
+        ),
+        (
+          label: 'Squiggly',
+          onPressed: () => _applyTextMarkup(PdfAnnotationMode.squiggly),
+        ),
+        (
+          label: 'Note',
+          onPressed: () {
+            final lines =
+                _pdfViewerStateKey.currentState?.getSelectedTextLines() ?? [];
+            _clearSelectionState();
+            _promptAddStickyNoteForSelection(lines, selectedText);
+          },
+        ),
+      ],
       (
         label: 'Search',
         onPressed: () {

@@ -14,6 +14,15 @@ The PDF canvas uses a translucent accent selection so text remains readable on
 rasterized pages. The selection toolbar uses Flutter's Material overflow menu
 on narrow screens and keeps all copy, markup, note and search actions.
 
+## Password-protected PDFs — December 21, 2026
+
+Syncfusion's password prompt stays mounted through missing or incorrect
+password attempts. Enter PDF password lets readers retry after dismissing the
+prompt. The password stays in the viewer session. The thumbnail sidebar is
+hidden for protected files because its renderer opens the PDF independently.
+Annotation saving is disabled when the renderer can only edit an unprotected
+copy in memory.
+
 ## PR #21 Rust dependency checks — December 20, 2026
 
 The watched import workflow audits the shared Rust lockfile, including CLI

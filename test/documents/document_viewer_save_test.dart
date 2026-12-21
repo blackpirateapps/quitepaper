@@ -56,23 +56,26 @@ Future<void> openSaveViewer(
   WidgetTester tester,
   SaveService service, {
   int actualPages = 1,
+  Uint8List? pdfBytes,
 }) async {
   SharedPreferences.setMockInitialValues({
     'setting_pdf_thumbnail_sidebar_open': false,
   });
-  final pdf = pw.Document();
-  for (var page = 0; page < actualPages; page++) {
-    pdf.addPage(pw.Page(build: (_) => pw.Text('Save test page ${page + 1}')));
+  if (pdfBytes == null) {
+    final pdf = pw.Document();
+    for (var page = 0; page < actualPages; page++) {
+      pdf.addPage(pw.Page(build: (_) => pw.Text('Save test page ${page + 1}')));
+    }
+    pdfBytes = await pdf.save();
   }
-  final bytes = await pdf.save();
   final resolution = ResourceResolution.available(
     QuietPaperUri.document('save-test'),
     ResolvedDocumentInfo(
       documentId: 'save-test',
       title: 'Save Test',
-      pdfBytes: bytes,
+      pdfBytes: pdfBytes,
       pageCount: 1,
-      byteSize: bytes.length,
+      byteSize: pdfBytes.length,
       sha256: 'test',
     ),
   );
