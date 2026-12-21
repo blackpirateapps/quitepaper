@@ -2,6 +2,7 @@ import '../domain/task_metadata.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/audio/application/audio_transcript_markdown_helper.dart';
 import '../../../core/uri/quiet_paper_uri.dart';
+import '../domain/document_selection.dart';
 import '../domain/rich_block.dart';
 import '../domain/rich_document.dart';
 import '../domain/rich_inline.dart';
@@ -21,18 +22,62 @@ class RichDocumentParser {
   static const _tableParser = MarkdownTableParser();
 
   /// Parses the canonical Markdown [source] into a structured [RichDocument].
-  RichDocument parse(String source) {
+  RichDocument parse(String source) => _parse(_normalizeLineEndings(source));
+
+  /// Parses Markdown and maps a source caret to the nearest editable block.
+  (RichDocument, RichDocumentPosition?) parseWithCaret(String source, int offset) {
+    final normalized = _normalizeLineEndings(source);
+    final caret = _normalizeLineEndings(
+      source.substring(0, offset.clamp(0, source.length)),
+    ).length;
+    final lineOffsets = [0, for (final newline in '\n'.allMatches(normalized)) newline.end];
+    RichDocumentPosition? position;
+    var bestDistance = normalized.length + 1;
+    final document = _parse(normalized, onBlock: (block, index, first, last, text, prefix) {
+      if (!block.isTextBlock && block is! CodeBlock) return;
+      final start = lineOffsets[first];
+      final end = last + 1 < lineOffsets.length ? lineOffsets[last + 1] - 1 : normalized.length;
+      final closest = caret.clamp(start, end);
+      final distance = (closest - caret).abs();
+      if (distance >= bestDistance) return;
+      bestDistance = distance;
+      var innerOffset = 0;
+      if (block is CodeBlock && first + 1 < lineOffsets.length) {
+        innerOffset = (closest - lineOffsets[first + 1]).clamp(0, block.code.length);
+      } else if (text != null) {
+        final rawOffset = closest - start - prefix;
+        if (rawOffset >= text.length) {
+          innerOffset = block.plainText.length;
+        } else if (rawOffset > 0) {
+          final offsets = <int>[];
+          parseInlines(text, sourceOffsets: offsets);
+          innerOffset = offsets.takeWhile((offset) => offset < rawOffset).length;
+        }
+      }
+      position = RichDocumentPosition(blockIndex: index, blockId: block.id, offset: innerOffset);
+    });
+    return (document, position);
+  }
+
+  static String _normalizeLineEndings(String source) =>
+      source.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+
+  RichDocument _parse(String source, {_SourceBlockCallback? onBlock}) {
     if (source.isEmpty) {
       return RichDocument.empty();
     }
 
-    final normalized = source.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-    final rawLines = normalized.split('\n');
+    final rawLines = source.split('\n');
     final blocks = <RichBlock>[];
 
     var i = 0;
     while (i < rawLines.length) {
+      final firstLine = i;
       final line = rawLines[i];
+      void addBlock(RichBlock block, {int? lastLine, String? inlineText, int prefix = 0}) {
+        onBlock?.call(block, blocks.length, firstLine, lastLine ?? firstLine, inlineText, prefix);
+        blocks.add(block);
+      }
 
       // 1. Fenced Code Block: ```lang ... ```
       if (line.trimLeft().startsWith('```') || line.trimLeft().startsWith('~~~')) {
@@ -48,11 +93,11 @@ class RichDocumentParser {
           codeLines.add(rawLines[i]);
           i++;
         }
-        blocks.add(CodeBlock(
+        addBlock(CodeBlock(
           id: _uuid.v4(),
           language: lang,
           code: codeLines.join('\n'),
-        ));
+        ), lastLine: i - 1);
         continue;
       }
 
@@ -159,11 +204,11 @@ class RichDocumentParser {
       if (headingMatch != null) {
         final level = headingMatch.group(1)!.length;
         final text = headingMatch.group(2) ?? '';
-        blocks.add(HeadingBlock(
+        addBlock(HeadingBlock(
           id: _uuid.v4(),
           level: level,
           spans: parseInlines(text),
-        ));
+        ), inlineText: text, prefix: line.length - text.length);
         i++;
         continue;
       }
@@ -174,9 +219,10 @@ class RichDocumentParser {
       ).firstMatch(line);
       if (checklistMatch != null) {
         final isChecked = checklistMatch.group(2)!.toLowerCase() == 'x';
-        final task = TaskMetadata.parseTerminal(checklistMatch.group(3) ?? '');
+        final rawText = checklistMatch.group(3) ?? '';
+        final task = TaskMetadata.parseTerminal(rawText);
         final text = task.text;
-        blocks.add(ChecklistItemBlock(
+        addBlock(ChecklistItemBlock(
           id: _uuid.v4(),
           indent:
                 RegExp(
@@ -190,7 +236,7 @@ class RichDocumentParser {
                 ? null
                 : checklistMatch.group(1),
             spans: parseInlines(text),
-        ));
+        ), inlineText: text, prefix: line.length - rawText.length);
         i++;
         continue;
       }
@@ -201,11 +247,11 @@ class RichDocumentParser {
         final indentStr = bulletMatch.group(1) ?? '';
         final indent = (indentStr.length / 2).floor();
         final text = bulletMatch.group(2) ?? '';
-        blocks.add(BulletedListItemBlock(
+        addBlock(BulletedListItemBlock(
           id: _uuid.v4(),
           indent: indent,
           spans: parseInlines(text),
-        ));
+        ), inlineText: text, prefix: line.length - text.length);
         i++;
         continue;
       }
@@ -217,12 +263,12 @@ class RichDocumentParser {
         final indent = (indentStr.length / 2).floor();
         final order = int.tryParse(orderedMatch.group(2) ?? '1') ?? 1;
         final text = orderedMatch.group(3) ?? '';
-        blocks.add(OrderedListItemBlock(
+        addBlock(OrderedListItemBlock(
           id: _uuid.v4(),
           order: order,
           indent: indent,
           spans: parseInlines(text),
-        ));
+        ), inlineText: text, prefix: line.length - text.length);
         i++;
         continue;
       }
@@ -231,19 +277,19 @@ class RichDocumentParser {
       final quoteMatch = RegExp(r'^>\s?(.*)$').firstMatch(line);
       if (quoteMatch != null) {
         final text = quoteMatch.group(1) ?? '';
-        blocks.add(QuoteBlock(
+        addBlock(QuoteBlock(
           id: _uuid.v4(),
           spans: parseInlines(text),
-        ));
+        ), inlineText: text, prefix: line.length - text.length);
         i++;
         continue;
       }
 
       // 10. Standard Paragraph (including empty line)
-      blocks.add(ParagraphBlock(
+      addBlock(ParagraphBlock(
         id: _uuid.v4(),
         spans: parseInlines(line),
-      ));
+      ), inlineText: line);
       i++;
     }
 
@@ -255,7 +301,7 @@ class RichDocumentParser {
   }
 
   /// Parses inline formatting into a list of [RichInlineSpan] with [TextAttributes].
-  static List<RichInlineSpan> parseInlines(String text) {
+  static List<RichInlineSpan> parseInlines(String text, {List<int>? sourceOffsets}) {
     if (text.isEmpty) {
       return const [RichInlineSpan(text: '')];
     }
@@ -265,6 +311,15 @@ class RichDocumentParser {
     // interpreted by the inline matchers. Restore them in the resulting spans.
     var next = 0xe000;
     final used = text.runes.toSet();
+    final protectedOffsets = sourceOffsets == null ? null : <int>[];
+    var lastSourceEnd = 0;
+    void addOffsetsBefore(int end) {
+      if (protectedOffsets == null) return;
+      for (var offset = lastSourceEnd; offset < end; offset++) {
+        protectedOffsets.add(offset);
+      }
+    }
+
     final protected = text.replaceAllMapped(
       RegExp(r'''\\([!"#$%&'()*+,\-./:;<=>?@\[\]\\^_`{|}~])'''),
       (match) {
@@ -273,14 +328,29 @@ class RichDocumentParser {
         }
         final key = String.fromCharCode(next++);
         literals[key] = match[1]!;
+        if (protectedOffsets != null) {
+          addOffsetsBefore(match.start);
+          protectedOffsets.addAll(List.filled(key.length, match.end - 1));
+          lastSourceEnd = match.end;
+        }
         return key;
       },
     );
+    addOffsetsBefore(text.length);
     final spans = <RichInlineSpan>[];
     _parseInlineRange(
       protected,
       0,
-      protected.length, TextAttributes.none, spans);
+      protected.length, TextAttributes.none, spans,
+      onText: protectedOffsets == null ? null : (start, end) {
+        for (var index = start; index < end; index++) {
+          final offset = protectedOffsets[index];
+          if (sourceOffsets!.isEmpty || sourceOffsets.last != offset) {
+            sourceOffsets.add(offset);
+          }
+        }
+      },
+    );
     return spans.map((span) => span.copyWith(text: span.text.runes.map((r) => literals[String.fromCharCode(r)] ?? String.fromCharCode(r)).join())).toList().normalized();
   }
 
@@ -289,8 +359,9 @@ class RichDocumentParser {
     int start,
     int end,
     TextAttributes currentAttr,
-    List<RichInlineSpan> output,
-  ) {
+    List<RichInlineSpan> output, {
+    void Function(int start, int end)? onText,
+  }) {
     var cursor = start;
 
     while (cursor < end) {
@@ -314,6 +385,7 @@ class RichDocumentParser {
             text: text.substring(cursor, end),
             attributes: currentAttr,
           ));
+          onText?.call(cursor, end);
         }
         break;
       }
@@ -324,6 +396,7 @@ class RichDocumentParser {
           text: text.substring(cursor, earliestMatch.start),
           attributes: currentAttr,
         ));
+        onText?.call(cursor, earliestMatch.start);
       }
 
       // Apply match attributes
@@ -335,6 +408,7 @@ class RichDocumentParser {
           text: earliestMatch.content,
           attributes: newAttr,
         ));
+        onText?.call(earliestMatch.contentStart, earliestMatch.contentEnd);
       } else {
         // Nested inline parsing inside the matched content
         _parseInlineRange(
@@ -343,6 +417,7 @@ class RichDocumentParser {
           earliestMatch.contentEnd,
           newAttr,
           output,
+          onText: onText,
         );
       }
 
@@ -577,6 +652,9 @@ class RichDocumentParser {
 }
 
 typedef _InlineMatcher = _InlineMatch? Function(String text, int start, int end);
+typedef _SourceBlockCallback = void Function(
+  RichBlock block, int index, int firstLine, int lastLine, String? inlineText, int prefix,
+);
 
 class _InlineMatch {
   final int start;

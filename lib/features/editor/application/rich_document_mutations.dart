@@ -18,6 +18,55 @@ const _uuid = Uuid();
 abstract final class RichDocumentMutations {
   static const _tableParser = MarkdownTableParser();
 
+  static RichDocument replaceTextMatches(
+    RichDocument doc,
+    List<TextRange> matches,
+    String replacement,
+  ) {
+    final blocks = List<RichBlock>.of(doc.blocks);
+    var offset = 0;
+    var nextMatch = 0;
+    for (var i = 0; i < blocks.length && nextMatch < matches.length; i++) {
+      final block = blocks[i];
+      final blockEnd = offset + block.plainText.length;
+      final firstMatch = nextMatch;
+      while (nextMatch < matches.length && matches[nextMatch].end <= blockEnd) {
+        nextMatch++;
+      }
+      if (firstMatch < nextMatch) {
+        if (block is CodeBlock) {
+          var code = block.code;
+          for (var j = nextMatch - 1; j >= firstMatch; j--) {
+            final match = matches[j];
+            code = code.replaceRange(
+              match.start - offset, match.end - offset, replacement,
+            );
+          }
+          blocks[i] = block.copyWith(code: code);
+        } else if (block.isTextBlock) {
+          var spans = block.spans;
+          final suffixes = <List<RichInlineSpan>>[];
+          for (var j = nextMatch - 1; j >= firstMatch; j--) {
+            final match = matches[j];
+            final (prefix, rest) = _splitSpansAtOffset(spans, match.start - offset);
+            final (removed, suffix) = _splitSpansAtOffset(rest, match.end - match.start);
+            suffixes.add([
+              if (replacement.isNotEmpty) removed.first.copyWith(text: replacement),
+              ...suffix,
+            ]);
+            spans = prefix;
+          }
+          blocks[i] = _withSpans(block, [
+            ...spans,
+            for (final suffix in suffixes.reversed) ...suffix,
+          ].normalized());
+        }
+      }
+      offset = blockEnd + 1;
+    }
+    return doc.copyWith(blocks: blocks);
+  }
+
   // ===========================================================================
   // Inline Formatting Mutations
   // ===========================================================================
@@ -511,6 +560,48 @@ abstract final class RichDocumentMutations {
   // Enter & Backspace Key Interactions
   // ===========================================================================
 
+  static (RichDocument, RichDocumentPosition) deleteSelection(
+    RichDocument doc,
+    RichDocumentSelection selection,
+  ) {
+    final start = selection.start;
+    final end = selection.end;
+    final first = doc.blocks[start.blockIndex];
+    final last = doc.blocks[end.blockIndex];
+    final prefixLength = start.offset.clamp(0, first.plainText.length);
+    final suffixStart = end.offset.clamp(0, last.plainText.length);
+    final (prefix, _) = _splitSpansAtOffset(first.spans, prefixLength);
+    final (_, suffix) = _splitSpansAtOffset(last.spans, suffixStart);
+
+    final kept = <RichBlock>[];
+    if (first.isTextBlock && last.isTextBlock && prefix.isNotEmpty) {
+      kept.add(_withSpans(first, [...prefix, ...suffix].normalized()));
+    } else if (first is CodeBlock && identical(first, last)) {
+      final code = first.code.replaceRange(prefixLength, suffixStart, '');
+      if (code.isNotEmpty) kept.add(first.copyWith(code: code));
+    } else {
+      if (prefix.isNotEmpty) {
+        kept.add(_withSpans(first, prefix));
+      } else if (first is CodeBlock && prefixLength > 0) {
+        kept.add(first.copyWith(code: first.code.substring(0, prefixLength)));
+      }
+      if (suffix.isNotEmpty) {
+        kept.add(_withSpans(last, suffix));
+      } else if (last is CodeBlock && suffixStart < last.code.length) {
+        kept.add(last.copyWith(code: last.code.substring(suffixStart)));
+      }
+    }
+    if (kept.isEmpty) kept.add(ParagraphBlock.empty(first.id));
+
+    final blocks = List<RichBlock>.of(doc.blocks)
+      ..replaceRange(start.blockIndex, end.blockIndex + 1, kept);
+    return (doc.copyWith(blocks: blocks), RichDocumentPosition(
+      blockIndex: start.blockIndex,
+      blockId: kept.first.id,
+      offset: prefixLength.clamp(0, kept.first.plainText.length),
+    ));
+  }
+
   /// Replace a document selection with parsed blocks, using AST text positions.
   static (RichDocument, RichDocumentPosition) insertDocument(
     RichDocument doc, RichDocumentSelection selection, RichDocument fragment,
@@ -661,6 +752,7 @@ abstract final class RichDocumentMutations {
       final newBlocks = List<RichBlock>.from(doc.blocks);
       newBlocks[blockIndex] = block.copyWith(spans: leftSpans);
       newBlocks.insert(blockIndex + 1, newBlock);
+      _renumberOrderedSiblings(newBlocks, blockIndex + 1, newBlock);
       return (
         doc.copyWith(blocks: newBlocks),
         RichDocumentPosition(blockIndex: blockIndex + 1, blockId: newBlock.id, offset: 0)
@@ -720,6 +812,27 @@ abstract final class RichDocumentMutations {
       doc.copyWith(blocks: newBlocks),
       RichDocumentPosition(blockIndex: blockIndex + 1, blockId: newBlock.id, offset: 0)
     );
+  }
+
+  static void _renumberOrderedSiblings(
+    List<RichBlock> blocks,
+    int index,
+    OrderedListItemBlock inserted,
+  ) {
+    var order = inserted.order + 1;
+    for (var i = index + 1; i < blocks.length; i++) {
+      final following = blocks[i];
+      final indent = switch (following) {
+        OrderedListItemBlock() => following.indent,
+        BulletedListItemBlock() => following.indent,
+        ChecklistItemBlock() => following.indent,
+        _ => -1,
+      };
+      if (indent > inserted.indent) continue;
+      if (indent < inserted.indent || following is! OrderedListItemBlock) break;
+      if (following.order != order) blocks[i] = following.copyWith(order: order);
+      order++;
+    }
   }
 
   /// Executes smart Backspace behavior at offset 0 of [position].
@@ -1019,21 +1132,18 @@ abstract final class RichDocumentMutations {
     if (!block.isTextBlock) return doc;
 
     final newBlocks = List<RichBlock>.from(doc.blocks);
-    if (block is ParagraphBlock) {
-      newBlocks[blockIndex] = block.copyWith(spans: newSpans);
-    } else if (block is HeadingBlock) {
-      newBlocks[blockIndex] = block.copyWith(spans: newSpans);
-    } else if (block is ChecklistItemBlock) {
-      newBlocks[blockIndex] = block.copyWith(spans: newSpans);
-    } else if (block is BulletedListItemBlock) {
-      newBlocks[blockIndex] = block.copyWith(spans: newSpans);
-    } else if (block is OrderedListItemBlock) {
-      newBlocks[blockIndex] = block.copyWith(spans: newSpans);
-    } else if (block is QuoteBlock) {
-      newBlocks[blockIndex] = block.copyWith(spans: newSpans);
-    } else {
-      return doc;
-    }
+    newBlocks[blockIndex] = _withSpans(block, newSpans);
     return doc.copyWith(blocks: newBlocks);
   }
+
+  static RichBlock _withSpans(RichBlock block, List<RichInlineSpan> spans) =>
+      switch (block) {
+        ParagraphBlock() => block.copyWith(spans: spans),
+        HeadingBlock() => block.copyWith(spans: spans),
+        ChecklistItemBlock() => block.copyWith(spans: spans),
+        BulletedListItemBlock() => block.copyWith(spans: spans),
+        OrderedListItemBlock() => block.copyWith(spans: spans),
+        QuoteBlock() => block.copyWith(spans: spans),
+        _ => block,
+      };
 }

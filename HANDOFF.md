@@ -8,6 +8,66 @@ Welcome to **Quiet Paper**! This repository is an offline-first notes applicatio
 
 ---
 
+## PR #21 Rust dependency checks — December 20, 2026
+
+The watched import workflow audits the shared Rust lockfile, including CLI
+dependencies. Its audit rejected `serde_json` 1.0.154 under RUSTSEC-2026-0649,
+RUSTSEC-2026-0650 and RUSTSEC-2026-0659. Updated `serde_json` to 1.0.157,
+the three Serde crates to 1.0.230 and `pin-project-lite` to 0.2.19 to clear
+the advisories and withdrawn releases. Both `cargo audit` and `cargo deny`
+pass with the existing policy. The separate Android build passed on retry
+after Maven Central rate-limited Kotlin downloads.
+
+## Visual keyboard input after leaving Super Editor — December 16, 2026
+
+On Linux, switching a blank note from Super Editor to Visual could leave the
+body focused with a visible caret while typing produced no text. Super Editor
+had installed its hardware key handler on the shared body focus node. Flutter
+kept that handler when the Visual field attached, so printable keys were
+consumed before they could reach native text input. EditorScreen now restores
+its own handler before Visual or Markdown attaches.
+
+Reproduced on Hyprland/Wayland with the laptop keyboard and an isolated test
+note. Before the fix, six body keystrokes produced no text updates. After the
+fix, all six characters reached the field, rich document and saved note. New
+Linux tests exercise both switches from Super Editor, check that printable
+keys pass through to native text input, and verify the saved body.
+`flutter analyze` found no issues, 80 focused editor tests passed, and the
+Linux debug build succeeded.
+
+## Visual editor audit against Typora — December 15, 2026
+
+- VE-07. Visual Find and Replace searches the live text of prose, lists,
+  checklists and code. Replace All updates the rich document in one undo step
+  and preserves block structure, inline styles and internal storage keys.
+- VE-01. Inline table cell and layout edits update the rich document as they
+  happen, so autosave and switching to Markdown include the current table.
+  Undo refreshes the table projection when its cell editor is still open.
+- VE-02. Visual Select All and cross-field mouse drags store a single rich
+  document selection. The surface paints the selected text across its fields
+  and uses that range for clipboard commands, deletion and inline formatting.
+- VE-03. Boundary arrow keys transfer the Visual caret between prose,
+  checklist and code fields, skipping blocks without a text caret. Vertical
+  moves use rendered line boundaries and carry the horizontal position.
+- VE-04. Visual Find paints match ranges using the layout of the live text
+  fields. The active match uses a distinct color and is scrolled into view
+  without moving focus out of the search bar.
+- VE-05. Enter in a numbered item renumbers its following siblings at the
+  same depth in the insertion's undo step, preserving nested and separate lists.
+  The native input caret disambiguates Enter beside an existing line break.
+- VE-06. Visual and Markdown mode switches transfer the caret through the
+  rich parser and serializer, accounting for inline syntax, frontmatter and
+  code fences. Markdown notes with tables restore focus to the matching prose field.
+
+The Notes Visual editor was tested in Linux Xvfb with native keyboard, mouse
+and clipboard input. The audit includes reproduction steps, screenshots,
+results after reopening saved notes and Typora workflow gaps. It found that
+Replace All could edit rich-document storage keys and blank the visible body,
+table drafts could be lost on a mode switch, and selection and navigation
+stopped at structural blocks. `flutter analyze` and 186 focused Flutter tests
+passed during the audit. See the
+[Visual editor audit](handoff/audits/visual-editor-typora-2026-12-15/README.md).
+
 ## Linux Ratatui notebook workspace — November 26, 2026
 
 Bare `qp` opens the workspace when stdin and stdout are terminals. The explicit

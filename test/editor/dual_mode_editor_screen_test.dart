@@ -18,6 +18,7 @@ import 'package:quitepaper/features/editor/presentation/widgets/rich_text_editor
 import 'package:quitepaper/features/editor/presentation/widgets/rich_checklist_editor.dart';
 import 'package:quitepaper/features/editor/presentation/widgets/rich_editor_surface.dart';
 import 'package:quitepaper/features/editor/presentation/widgets/rich_code_block.dart';
+import 'package:quitepaper/features/editor/presentation/widgets/rich_table_editor.dart';
 import 'package:quitepaper/features/editor/presentation/widgets/quiet_super_editor.dart';
 import 'package:quitepaper/features/notes/application/notes_provider.dart';
 import 'package:quitepaper/features/notes/data/notes_repository.dart';
@@ -90,6 +91,59 @@ void main() {
       await finishTest(tester);
     });
 
+    for (final style in [EditorEditingStyle.wysiwyg, EditorEditingStyle.markdown]) {
+      testWidgets('Super Editor to ${style.label} accepts Linux keyboard input in a blank body', (tester) async {
+        final now = DateTime.now();
+        final note = Note(
+          id: 'switch-${style.name}', title: '', content: '',
+          createdAt: now, updatedAt: now, tags: [],
+        );
+        await repository.saveNote(note);
+        await tester.pumpWidget(createEditorApp(note,
+          initialGlobalStyle: EditorEditingStyle.superEditor, autoFocusBody: true));
+        await tester.pumpAndSettle();
+        await tester.testTextInput.receiveAction(TextInputAction.next);
+        await tester.pumpAndSettle();
+        expect(tester.widget<QuietSuperEditor>(find.byType(QuietSuperEditor)).focusNode!.hasFocus, isTrue);
+
+        await tester.tap(find.byTooltip('More options'));
+        await tester.pumpAndSettle();
+        if (style == EditorEditingStyle.wysiwyg) {
+          await tester.tap(find.text('Edit Visually'));
+        } else {
+          await tester.tap(find.text('Editor style (Super Editor)'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Markdown'));
+        }
+        await tester.pumpAndSettle();
+        expect(tester.widget<MarkdownEditor>(find.byType(MarkdownEditor)).editingStyle, style);
+        final body = find.descendant(
+          of: find.byType(MarkdownEditor), matching: find.byType(EditableText),
+        );
+        await tester.tap(body);
+        await tester.pumpAndSettle();
+        expect(tester.widget<EditableText>(body).focusNode.hasPrimaryFocus, isTrue);
+        expect(tester.testTextInput.hasAnyClients, isTrue);
+
+        // Injecting text alone would bypass the hardware handler that swallowed the key.
+        expect(
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyA, character: 'a'),
+          isFalse,
+          reason: 'Linux must receive the printable key for text input',
+        );
+        tester.testTextInput.updateEditingValue(const TextEditingValue(
+          text: 'a', selection: TextSelection.collapsed(offset: 1),
+        ));
+        await tester.pump();
+        expect(tester.widget<EditableText>(body).controller.text, 'a');
+        await tester.pump(const Duration(milliseconds: 800));
+        await tester.pump(const Duration(milliseconds: 800));
+        await tester.pumpAndSettle();
+        expect((await repository.getNoteById(note.id))!.markdownContent, 'a');
+        await finishTest(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+    }
+
     for (final code in [false, true]) {
       testWidgets('Active Visual ${code ? "code" : "paragraph"} switches to a live Markdown field', (tester) async {
         final now = DateTime.now();
@@ -122,6 +176,122 @@ void main() {
         await finishTest(tester);
       });
     }
+
+    for (final withTable in [false, true]) {
+      testWidgets('Visual and Markdown preserve the writing caret (table: $withTable)',
+          (tester) async {
+        final now = DateTime.now();
+        final table = withTable ? '| A | B |\n| --- | --- |\n| a | b |\n\n' : '';
+        final note = Note(
+          id: 'visual-source-caret',
+          title: 'Caret',
+          content: '# Heading\nFirst **bold** paragraph\n$table'
+              'Second paragraph\nLast [link](https://example.org/link) paragraph',
+          createdAt: now,
+          updatedAt: now,
+        );
+        await repository.saveNote(note);
+        await tester.pumpWidget(createEditorApp(note));
+        await tester.pumpAndSettle();
+
+        Finder bodyContaining(String text) => find.descendant(
+          of: find.byType(MarkdownEditor),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is EditableText && widget.controller.text.contains(text),
+          ),
+        );
+        final body = bodyContaining('Second paragraph');
+        await tester.tap(body);
+        await tester.pumpAndSettle();
+        final visual = tester.widget<EditableText>(body).controller;
+        visual.selection = TextSelection.collapsed(
+          offset: visual.text.indexOf('Second paragraph') + 'Second paragraph'.length,
+        );
+        await tester.pumpAndSettle();
+
+        Future<void> switchMode(String action) async {
+          await tester.tap(find.byTooltip('More options'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(action));
+          await tester.pumpAndSettle();
+        }
+
+        await switchMode('Edit Markdown');
+        final source = tester.widget<EditableText>(body);
+        expect(source.focusNode.hasPrimaryFocus, isTrue);
+        expect(source.controller.selection.extentOffset,
+            source.controller.text.indexOf('Second paragraph') + 'Second paragraph'.length);
+
+        await switchMode('Edit Visually');
+        final restored = tester.widget<EditableText>(body);
+        expect(restored.focusNode.hasPrimaryFocus, isTrue);
+        expect(restored.controller.selection.extentOffset,
+            restored.controller.text.indexOf('Second paragraph') + 'Second paragraph'.length);
+
+        await switchMode('Edit Markdown');
+        final sourceLink = tester.widget<EditableText>(body).controller;
+        sourceLink.selection = TextSelection.collapsed(
+          offset: sourceLink.text.indexOf('[link]') + 3,
+        );
+        await tester.pumpAndSettle();
+        await switchMode('Edit Visually');
+        final visualLink = tester.widget<EditableText>(bodyContaining('Last link'));
+        expect(visualLink.focusNode.hasPrimaryFocus, isTrue);
+        expect(visualLink.controller.selection.extentOffset,
+            visualLink.controller.text.indexOf('Last link') + 'Last li'.length);
+        await finishTest(tester);
+      });
+    }
+
+    testWidgets('Visual inline table edits autosave and survive a mode switch',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final now = DateTime.now();
+      final note = Note(
+        id: 'visual-table-autosave',
+        title: 'Fruit',
+        content: 'Before\n\n| Fruit | Qty |\n| --- | ---: |\n| pear | 2 |\n\nTail',
+        createdAt: now,
+        updatedAt: now,
+      );
+      await repository.saveNote(note);
+      await tester.pumpWidget(createEditorApp(note));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Edit inline'));
+      await tester.pumpAndSettle();
+      final cell = find.descendant(
+        of: find.byType(RichTableEditor),
+        matching: find.byType(EditableText),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(tester.widget<EditableText>(cell).controller.text, 'pear');
+      await tester.enterText(cell, 'plum');
+
+      final tail = find.descendant(
+        of: find.byType(RichTextEditor).last,
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(tail, 'Tail prose');
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 800));
+      final saved = (await repository.getNoteById(note.id))!.markdownContent;
+      expect(saved, contains('plum'));
+      expect(saved, contains('Tail prose'));
+
+      for (final action in ['Edit Markdown', 'Edit Visually']) {
+        await tester.tap(find.byTooltip('More options'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+      }
+      final table = tester.widget<RichTableEditor>(find.byType(RichTableEditor));
+      expect(table.block.table.getCell(1, 0)?.trimmedText, 'plum');
+      await finishTest(tester);
+    });
 
     testWidgets('Empty Visual Math insertion connects input and selects the formula', (tester) async {
       final now = DateTime.now();

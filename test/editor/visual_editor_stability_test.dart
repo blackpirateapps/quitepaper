@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,6 +51,111 @@ void main() {
         ),
       ),
     );
+  }
+
+  for (final structural in ['---', '- [ ] task', '```dart\ncode\n```']) {
+    testWidgets('Visual Select All copies and deletes across $structural', (tester) async {
+      cleanUp(tester);
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      String? clipboard;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboard = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+      controller.setMarkdown('Before\n$structural\nAfter');
+      await tester.pumpWidget(surface());
+      await tester.pumpAndSettle();
+      await tester.tap(field('Before'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+
+      expect(clipboard, startsWith('Before\n'));
+      expect(clipboard, endsWith('\nAfter'));
+      expect(controller.selection.isDocumentWide, isTrue);
+      controller.toggleBold();
+      await tester.pumpAndSettle();
+      expect(controller.toMarkdown(), endsWith('**After**'));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pumpAndSettle();
+      expect(controller.document.isEmpty, isTrue);
+      controller.undo();
+      await tester.pumpAndSettle();
+      expect(controller.document.blocks, hasLength(3));
+    });
+  }
+
+  testWidgets('Visual mouse drag selects prose across a divider', (tester) async {
+    cleanUp(tester);
+    controller.setMarkdown('Before\n---\nAfter');
+    await tester.pumpWidget(surface());
+    await tester.pumpAndSettle();
+    final first = tester.getRect(field('Before'));
+    final last = tester.getRect(field('After'));
+    final drag = await tester.startGesture(
+      Offset(first.left + 1, first.center.dy),
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveTo(Offset(last.left + 100, last.center.dy));
+    await tester.pumpAndSettle();
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(controller.selection.isDocumentWide, isTrue);
+    expect(controller.selectedDocumentText, 'Before\n---\nAfter');
+    final native = tester.widget<EditableText>(field('Before')).controller.value;
+    tester.testTextInput.updateEditingValue(TextEditingValue(
+      text: native.text.replaceRange(native.selection.start, native.selection.end, 'X'),
+      selection: TextSelection.collapsed(offset: native.selection.start + 1),
+    ));
+    await tester.pumpAndSettle();
+    expect(controller.toMarkdown(), 'X');
+  });
+
+  for (final (structural, editable) in [
+    ('---', null),
+    ('- [ ] task', 'task'),
+    ('```dart\ncode\n```', 'code'),
+  ]) {
+    testWidgets('Visual arrows navigate across $structural', (tester) async {
+      cleanUp(tester);
+      controller.setMarkdown('Before\n$structural\nAfter');
+      await tester.pumpWidget(surface());
+      await tester.pumpAndSettle();
+      await tester.tap(field('Before'));
+      select(0, 6);
+      await tester.pumpAndSettle();
+
+      Future<void> press(LogicalKeyboardKey key, int index, String text) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(controller.selection.extent.blockIndex, index);
+        expect(tester.widget<EditableText>(field(text)).focusNode.hasPrimaryFocus, isTrue);
+      }
+
+      if (editable != null) {
+        await press(LogicalKeyboardKey.arrowDown, 1, editable);
+      }
+      await press(LogicalKeyboardKey.arrowDown, 2, 'After');
+      if (editable != null) {
+        await press(LogicalKeyboardKey.arrowUp, 1, editable);
+      }
+      await press(LogicalKeyboardKey.arrowUp, 0, 'Before');
+
+      select(0, 6);
+      await tester.pumpAndSettle();
+      await press(LogicalKeyboardKey.arrowRight, editable == null ? 2 : 1, editable ?? 'After');
+      expect(controller.selection.extent.offset, 0);
+      await press(LogicalKeyboardKey.arrowLeft, 0, 'Before');
+      expect(controller.selection.extent.offset, 6);
+    });
   }
 
   testWidgets('CL-12 each Down press and repeat advances focus in 250 tasks', (tester) async {
@@ -351,25 +457,27 @@ void main() {
     tester,
   ) async {
     cleanUp(tester);
-    controller.setMarkdown('1. Alpha');
+    controller.setMarkdown('1. Alpha\n2. Beta');
     await tester.pumpWidget(surface());
     await tester.pumpAndSettle();
-    await tester.tap(field('1. Alpha'));
+    await tester.tap(field('1. Alpha\n2. Beta'));
     await tester.pump();
     tester.testTextInput.updateEditingValue(
       const TextEditingValue(
-        text: '1. Alpha\n',
+        text: '1. Alpha\n\n2. Beta',
         selection: TextSelection.collapsed(offset: 9),
       ),
     );
     await tester.pumpAndSettle();
-    final editor = tester.widget<EditableText>(field('1. Alpha\n2. '));
+    final editor =
+        tester.widget<EditableText>(field('1. Alpha\n2. \n3. Beta'));
     expect(
       editor.controller.selection.extentOffset,
-      editor.controller.text.length,
+      '1. Alpha\n2. '.length,
     );
     expect(controller.selection.base.blockIndex, 1);
     expect(controller.selection.base.offset, 0);
+    expect(controller.toMarkdown(), '1. Alpha\n2. \n3. Beta');
   });
 
   testWidgets('arrow keys move within wrapped tasks before changing items', (

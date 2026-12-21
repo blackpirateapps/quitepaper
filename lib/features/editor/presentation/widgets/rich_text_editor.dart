@@ -13,6 +13,7 @@ import '../../domain/rich_inline.dart';
 import '../../domain/text_attributes.dart';
 import '../../application/rich_document_controller.dart';
 import 'link_enhance_button.dart';
+import 'rich_editor_text_target.dart';
 
 const _uuid = Uuid();
 
@@ -33,6 +34,7 @@ class RichTextEditor extends StatefulWidget {
     this.onChanged,
     this.onKeyEvent,
     this.onPaste,
+    this.onTextTarget,
   });
 
   final RichDocumentController controller;
@@ -48,6 +50,7 @@ class RichTextEditor extends StatefulWidget {
   final ValueChanged<String>? onChanged;
   final FocusOnKeyEventCallback? onKeyEvent;
   final VoidCallback? onPaste;
+  final ValueChanged<RichEditorTextTarget>? onTextTarget;
 
   @override
   State<RichTextEditor> createState() => _RichTextEditorState();
@@ -188,7 +191,8 @@ class _RichTextEditorState extends State<RichTextEditor> {
     final sel = _textController.selection;
     // Toolbar edits can arrive while their menu owns focus. Their resulting
     // selection is part of the edit and must reach the AST before reconciliation.
-    if (sel.isValid && (widget.focusNode.hasFocus || textChanged)) {
+    if (sel.isValid && !widget.controller.hasDocumentSelection &&
+        (widget.focusNode.hasFocus || textChanged)) {
       final clampedSel = _textController.clampSelectionAwayFromPrefixes(sel);
       if (clampedSel != sel) {
         _isInternalUpdate = true;
@@ -223,9 +227,21 @@ class _RichTextEditorState extends State<RichTextEditor> {
   Widget build(BuildContext context) {
     final colors = context.appColors;
     final link = widget.controller.linkAtCaret;
+    final indices = _textController.effectiveIndices;
+    if (indices.isNotEmpty) {
+      widget.onTextTarget?.call(RichEditorTextTarget(
+        focusNode: widget.focusNode,
+        firstBlock: indices.first,
+        lastBlock: indices.last,
+        toDocument: _textController.resolveDocumentPosition,
+        toField: _textController.resolveSegmentOffset,
+      ));
+    }
 
     return Focus(
       onKeyEvent: (node, event) {
+        final result = widget.onKeyEvent?.call(node, event) ?? KeyEventResult.ignored;
+        if (result != KeyEventResult.ignored) return result;
         if (event is KeyDownEvent) {
           if (event.logicalKey == LogicalKeyboardKey.enter ||
               event.logicalKey == LogicalKeyboardKey.numpadEnter) {
@@ -257,7 +273,7 @@ class _RichTextEditorState extends State<RichTextEditor> {
             }
           }
         }
-        return widget.onKeyEvent?.call(node, event) ?? KeyEventResult.ignored;
+        return KeyEventResult.ignored;
       },
       child: CallbackShortcuts(
         bindings: {
@@ -285,6 +301,7 @@ class _RichTextEditorState extends State<RichTextEditor> {
           },
         },
         child: TextField(
+          inputFormatters: [replaceRichDocumentSelection(widget.controller)],
           controller: _textController,
           focusNode: widget.focusNode,
           readOnly: widget.readOnly,
@@ -504,6 +521,21 @@ class _RichTextEditingController extends TextEditingController {
     final lines = newSegmentText.split('\n');
     final indices = effectiveIndices;
     final doc = editorController.document;
+
+    // Inserting Enter beside an existing newline gives the same text diff on
+    // either side of it. The input caret tells us which block was split.
+    final newlineOffset = selection.extentOffset - 1;
+    if (selection.isCollapsed &&
+        newSegmentText.length == oldSegmentText.length + 1 &&
+        newlineOffset >= 0 && newlineOffset < newSegmentText.length &&
+        newSegmentText[newlineOffset] == '\n' &&
+        newSegmentText.replaceRange(newlineOffset, newlineOffset + 1, '') == oldSegmentText) {
+      final position = resolveDocumentPosition(newlineOffset);
+      if (position != null) {
+        editorController.handleEnterAt(position);
+        return;
+      }
+    }
 
     if (lines.length == indices.length) {
       // 1:1 line correspondence: update individual block spans preserving formatted runs

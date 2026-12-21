@@ -4,11 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quitepaper/app/theme/app_colors.dart';
 import 'package:quitepaper/core/database/app_database.dart';
 import 'package:quitepaper/core/markdown/markdown_preview.dart';
+import 'package:quitepaper/features/editor/application/rich_document_controller.dart';
 import 'package:quitepaper/features/editor/application/markdown_editing_controller.dart';
 import 'package:quitepaper/features/editor/application/markdown_parser.dart';
 import 'package:quitepaper/features/editor/domain/markdown_styles.dart';
 import 'package:quitepaper/features/editor/presentation/editor_screen.dart';
 import 'package:quitepaper/features/editor/presentation/widgets/in_note_search_bar.dart';
+import 'package:quitepaper/features/editor/presentation/widgets/rich_editor_surface.dart';
 import 'package:quitepaper/features/notes/application/notes_provider.dart';
 import 'package:quitepaper/features/notes/data/notes_repository.dart';
 import 'package:quitepaper/features/notes/domain/note_model.dart';
@@ -270,6 +272,119 @@ void main() {
       expect(find.text('I love orange pie and orange juice.'), findsOneWidget);
       expect(find.text('0/0'), findsOneWidget);
 
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('Visual replacement searches the saved body without editing JSON keys',
+        (tester) async {
+      final now = DateTime.now();
+      final rich = RichDocumentController(
+        initialMarkdown: 'Before **alpha**\n- [x] alpha task\nTail',
+      );
+      final content = rich.toJsonString();
+      rich.dispose();
+      final note = Note(
+        id: 'visual-replace',
+        title: 'Visual search',
+        content: content,
+        createdAt: now,
+        updatedAt: now,
+      );
+      await repository.saveNote(note);
+      await tester.pumpWidget(createEditorApp(note));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Find in note'));
+      await tester.pumpAndSettle();
+      final query = find.widgetWithText(TextField, 'Find in note...');
+      await tester.enterText(query, 'spans');
+      await tester.pumpAndSettle();
+      expect(find.text('0/0'), findsOneWidget);
+      await tester.tap(find.byTooltip('Show replace'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 800));
+      expect((await repository.getNoteById(note.id))!.content, content);
+
+      await tester.enterText(query, 'alpha');
+      await tester.pumpAndSettle();
+      expect(find.text('1/2'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Replace with...'), 'plum',
+      );
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 800));
+      final saved = (await repository.getNoteById(note.id))!;
+      expect(saved.markdownContent, 'Before **plum**\n- [x] plum task\nTail');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('Visual Find paints styled prose and checklist matches, including new text',
+        (tester) async {
+      final now = DateTime.now();
+      final note = Note(
+        id: 'visual-find-highlights',
+        title: 'Visual find',
+        content: 'alpha **find**me beta\n- [ ] task findme\nTail',
+        createdAt: now,
+        updatedAt: now,
+      );
+      await repository.saveNote(note);
+      await tester.pumpWidget(createEditorApp(note));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Tail'), 'Tail brandnew');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Find in note'));
+      await tester.pumpAndSettle();
+      final query = find.widgetWithText(TextField, 'Find in note...');
+      await tester.enterText(query, 'findme');
+      await tester.pumpAndSettle();
+      final surface = find.byType(RichEditorSurface);
+      final painter = find.descendant(
+        of: surface,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is CustomPaint && widget.foregroundPainter != null,
+        ),
+      ).first;
+      final colors = tester.element(surface).appColors;
+      final active = colors.searchHighlightActive.withValues(alpha: 0.55);
+      final match = colors.searchHighlight.withValues(alpha: 0.38);
+      void paintHighlights(Canvas canvas) {
+        tester.widget<CustomPaint>(painter).foregroundPainter!.paint(
+          canvas, tester.getSize(painter),
+        );
+      }
+      bool drawsColor(Symbol method, List<dynamic> args, Color color) =>
+          method == #drawRect &&
+          (args[1] as Paint).color.toARGB32() == color.toARGB32();
+      expect(find.text('1/2'), findsOneWidget);
+      expect(paintHighlights, paints
+        ..something((method, args) => drawsColor(method, args, active))
+        ..something((method, args) => drawsColor(method, args, match)));
+
+      await tester.tap(find.byTooltip('Next match'));
+      await tester.pumpAndSettle();
+      expect(find.text('2/2'), findsOneWidget);
+      expect(paintHighlights, paints
+        ..something((method, args) => drawsColor(method, args, match))
+        ..something((method, args) => drawsColor(method, args, active)));
+
+      await tester.enterText(query, 'brandnew');
+      await tester.pumpAndSettle();
+      expect(find.text('1/1'), findsOneWidget);
+      expect(paintHighlights, paints
+        ..something((method, args) => drawsColor(method, args, active)));
+
+      await tester.tap(find.byTooltip('Close search'));
+      await tester.pumpAndSettle();
+      expect(paintHighlights, paintsNothing);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
     });

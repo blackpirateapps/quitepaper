@@ -15,6 +15,7 @@ import '../../domain/rich_block.dart';
 import '../../domain/rich_document.dart';
 import '../../domain/rich_inline.dart';
 import '../../domain/text_attributes.dart';
+import 'rich_editor_text_target.dart';
 
 /// Dedicated visual editor widget for checklist task items in Quiet Paper's Visual mode.
 ///
@@ -38,6 +39,7 @@ class RichChecklistEditor extends StatefulWidget {
     this.onChanged,
     this.onKeyEvent,
     this.onPaste,
+    this.onTextTarget,
   });
 
   final RichDocumentController controller;
@@ -48,6 +50,7 @@ class RichChecklistEditor extends StatefulWidget {
   final ValueChanged<String>? onChanged;
   final FocusOnKeyEventCallback? onKeyEvent;
   final VoidCallback? onPaste;
+  final ValueChanged<RichEditorTextTarget>? onTextTarget;
 
   @override
   State<RichChecklistEditor> createState() => _RichChecklistEditorState();
@@ -198,7 +201,7 @@ class _RichChecklistEditorState extends State<RichChecklistEditor> {
   }
 
   void _checkSelectionFocus() {
-    if (_isInternalUpdate) return;
+    if (_isInternalUpdate || widget.controller.hasDocumentSelection) return;
     final sel = widget.controller.selection;
     if (sel == _lastFocusSelection) return;
     _lastFocusSelection = sel;
@@ -240,10 +243,11 @@ class _RichChecklistEditorState extends State<RichChecklistEditor> {
       if (blockIndex < 0) return;
       final offset = ctrl.selection.isValid ? ctrl.selection.baseOffset : ctrl.text.length;
       final currentSel = widget.controller.selection;
-      if (currentSel.base.blockIndex != blockIndex ||
+      if (!widget.controller.hasDocumentSelection &&
+          (currentSel.base.blockIndex != blockIndex ||
           currentSel.base.blockId != blockId ||
           currentSel.base.offset != offset ||
-          !currentSel.isCollapsed) {
+          !currentSel.isCollapsed)) {
         _isInternalUpdate = true;
         try {
           widget.controller.updateSelection(
@@ -321,7 +325,7 @@ class _RichChecklistEditorState extends State<RichChecklistEditor> {
     }
 
     final sel = ctrl.selection;
-    if (sel.isValid) {
+    if (sel.isValid && !widget.controller.hasDocumentSelection) {
       final currentSel = widget.controller.selection;
       final newBaseOffset = sel.baseOffset.clamp(0, newText.length);
       final newExtentOffset = sel.extentOffset.clamp(0, newText.length);
@@ -676,6 +680,11 @@ class _RichChecklistEditorState extends State<RichChecklistEditor> {
       final ctrl = _controllers[block.id];
       final fn = _focusNodes[block.id];
       if (ctrl == null || fn == null) continue;
+      widget.onTextTarget?.call(RichEditorTextTarget.single(
+        focusNode: fn,
+        blockIndex: blockIdx,
+        blockId: block.id,
+      ));
 
       final isChecked = block.isChecked;
 
@@ -685,6 +694,8 @@ class _RichChecklistEditorState extends State<RichChecklistEditor> {
           padding: EdgeInsets.only(left: block.indent * 24.0, top: 2, bottom: 2),
           child: Focus(
             onKeyEvent: (node, event) {
+              final result = widget.onKeyEvent?.call(node, event) ?? KeyEventResult.ignored;
+              if (result != KeyEventResult.ignored) return result;
               if (event is KeyDownEvent || event is KeyRepeatEvent) {
                 final liveId = ctrl.block.id;
                 final liveIndex = widget.controller.document.blocks.indexWhere((b) => b.id == liveId);
@@ -709,7 +720,7 @@ class _RichChecklistEditorState extends State<RichChecklistEditor> {
                   }
                 }
               }
-              return widget.onKeyEvent?.call(node, event) ?? KeyEventResult.ignored;
+              return KeyEventResult.ignored;
             },
             child: CallbackShortcuts(
               bindings: {
@@ -760,6 +771,7 @@ class _RichChecklistEditorState extends State<RichChecklistEditor> {
                   Expanded(
                     child: TextField(
                       key: ctrl.fieldKey,
+                      inputFormatters: [replaceRichDocumentSelection(widget.controller)],
                       controller: ctrl,
                       focusNode: fn,
                       readOnly: widget.readOnly,

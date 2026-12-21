@@ -2,6 +2,7 @@ import '../../tasks/domain/task_document.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 import '../domain/document_selection.dart';
 import '../domain/markdown_styles.dart';
@@ -45,11 +46,13 @@ class RichDocumentController extends ChangeNotifier {
 
   RichDocumentController({
     String initialMarkdown = '',
+    int? initialMarkdownCaret,
     this.styles,
     this.stripFrontmatter = false,
     this.onDocumentChanged,
   })  : _parser = const RichDocumentParser(),
         _serializer = const RichDocumentSerializer() {
+    RichDocumentPosition? caret;
     if (RichDocument.isJson(initialMarkdown)) {
       try {
         _document = RichDocument.fromJson(jsonDecode(initialMarkdown) as Map<String, dynamic>);
@@ -65,11 +68,18 @@ class RichDocumentController extends ChangeNotifier {
           bodyMarkdown = initialMarkdown.substring(fmDoc.bodyStartOffset);
         }
       }
-      _document = _parser.parse(bodyMarkdown);
+      if (initialMarkdownCaret != null && initialMarkdownCaret >= 0) {
+        final bodyCaret = initialMarkdownCaret - (_frontmatterPrefix?.length ?? 0);
+        final (document, position) = _parser.parseWithCaret(bodyMarkdown, bodyCaret);
+        _document = document;
+        caret = position;
+      } else {
+        _document = _parser.parse(bodyMarkdown);
+      }
     }
     final firstBlockId = _document.blocks.isNotEmpty ? _document.blocks.first.id : '';
     _selection = RichDocumentSelection.collapsed(
-      RichDocumentPosition(blockIndex: 0, blockId: firstBlockId, offset: 0),
+      caret ?? RichDocumentPosition(blockIndex: 0, blockId: firstBlockId, offset: 0),
     );
     _recordSnapshot();
   }
@@ -88,13 +98,110 @@ class RichDocumentController extends ChangeNotifier {
 
   MarkdownStyles? styles;
 
-  String? searchQuery;
-
   late RichDocument _document;
   RichDocument get document => _document;
 
+  /// Finds literal matches within editable blocks, in document text offsets.
+  Iterable<TextRange> findText(String query) sync* {
+    if (query.isEmpty) return;
+    final pattern = RegExp(RegExp.escape(query), caseSensitive: false);
+    var offset = 0;
+    for (final block in _document.blocks) {
+      final text = block.plainText;
+      if (block.isTextBlock || block is CodeBlock) {
+        for (final match in pattern.allMatches(text)) {
+          yield TextRange(start: offset + match.start, end: offset + match.end);
+        }
+      }
+      offset += text.length + 1;
+    }
+  }
+
+  /// Applies a set of ordered, non-overlapping search matches as one undo step.
+  void replaceTextMatches(List<TextRange> matches, String replacement) {
+    if (matches.isEmpty) return;
+    _commitMutation(RichDocumentMutations.replaceTextMatches(
+      _document, matches, replacement,
+    ));
+  }
+
   late RichDocumentSelection _selection;
   RichDocumentSelection get selection => _selection;
+  bool get hasDocumentSelection => _selection.isDocumentWide;
+
+  void selectEntireDocument() {
+    if (_document.isEmpty) return;
+    final lastIndex = _document.blocks.length - 1;
+    final lastBlock = _document.blocks.last;
+    updateSelection(RichDocumentSelection(
+      base: RichDocumentPosition(
+        blockIndex: 0, blockId: _document.blocks.first.id, offset: 0,
+      ),
+      extent: RichDocumentPosition(
+        blockIndex: lastIndex, blockId: lastBlock.id,
+        offset: lastBlock.plainText.length,
+      ),
+      isDocumentWide: true,
+    ));
+  }
+
+  String get selectedDocumentText {
+    final start = _selection.start;
+    final end = _selection.end;
+    final parts = <String>[];
+    for (var index = start.blockIndex; index <= end.blockIndex; index++) {
+      final block = _document.blocks[index];
+      if (block.isTextBlock || block is CodeBlock) {
+        final text = block.plainText;
+        parts.add(text.substring(
+          index == start.blockIndex ? start.offset.clamp(0, text.length) : 0,
+          index == end.blockIndex ? end.offset.clamp(0, text.length) : text.length,
+        ));
+      } else {
+        parts.add(_serializer.serialize(RichDocument(blocks: [block])));
+      }
+    }
+    return parts.join('\n');
+  }
+
+  void deleteDocumentSelection() {
+    if (!hasDocumentSelection) return;
+    final (document, position) =
+        RichDocumentMutations.deleteSelection(_document, _selection);
+    _commitMutation(document,
+        newSelection: RichDocumentSelection.collapsed(position));
+    if (hasDocumentSelection) updateSelection(RichDocumentSelection.collapsed(position));
+  }
+
+  void replaceDocumentSelectionText(String text) {
+    if (!hasDocumentSelection) return;
+    if (text.isEmpty) {
+      deleteDocumentSelection();
+      return;
+    }
+    final (remaining, caret) =
+        RichDocumentMutations.deleteSelection(_document, _selection);
+    final block = remaining.blocks[caret.blockIndex];
+    if (block is CodeBlock) {
+      final blocks = List<RichBlock>.of(remaining.blocks);
+      blocks[caret.blockIndex] =
+          block.copyWith(code: block.code.replaceRange(caret.offset, caret.offset, text));
+      _commitMutation(remaining.copyWith(blocks: blocks),
+          newSelection: RichDocumentSelection.collapsed(
+            caret.copyWith(offset: caret.offset + text.length),
+          ));
+      return;
+    }
+    final fragment = RichDocument(blocks: [
+      for (final line in text.split('\n'))
+        ParagraphBlock(id: _uuid.v4(), spans: [RichInlineSpan(text: line)]),
+    ]);
+    final (document, position) = RichDocumentMutations.insertDocument(
+      remaining, RichDocumentSelection.collapsed(caret), fragment,
+    );
+    _commitMutation(document,
+        newSelection: RichDocumentSelection.collapsed(position));
+  }
 
   TextAttributes _typingAttributes = TextAttributes.none;
   TextAttributes get typingAttributes => _typingAttributes;
@@ -292,6 +399,10 @@ class RichDocumentController extends ChangeNotifier {
     }
     return body;
   }
+
+  int get markdownCaretOffset =>
+      (_frontmatterPrefix?.length ?? 0) +
+      _serializer.sourceOffsetForPosition(_document, _selection.extent);
 
   /// Exports only the visual body content without frontmatter.
   String toBodyMarkdown() => _serializer.serialize(_document);
@@ -629,7 +740,15 @@ class RichDocumentController extends ChangeNotifier {
 
   /// Insert structured Markdown at the current AST selection without source offsets.
   void insertMarkdownSnippet(String snippet) {
-    final (document, position) = RichDocumentMutations.insertDocument(_document, _selection, _parser.parse(TaskDocument.rekey(snippet)));
+    var source = _document;
+    var selection = _selection;
+    if (hasDocumentSelection) {
+      final (remaining, position) =
+          RichDocumentMutations.deleteSelection(source, selection);
+      source = remaining;
+      selection = RichDocumentSelection.collapsed(position);
+    }
+    final (document, position) = RichDocumentMutations.insertDocument(source, selection, _parser.parse(TaskDocument.rekey(snippet)));
     _commitMutation(document, newSelection: RichDocumentSelection.collapsed(position));
   }
 
