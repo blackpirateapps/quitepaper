@@ -99,9 +99,8 @@ void main() {
         );
         expect(pdfViewer.maxZoomLevel, equals(5.0));
         expect(pdfViewer.maxZoomLevel, equals(kPdfViewerMaxZoomLevel));
-        // On mobile (Android/iOS), scrollhead must be disabled to prevent pinch-zoom gesture conflicts
-        expect(pdfViewer.canShowScrollHead, isFalse);
-        expect(pdfViewer.canShowScrollStatus, isFalse);
+        expect(pdfViewer.canShowScrollHead, isTrue);
+        expect(pdfViewer.canShowScrollStatus, isTrue);
         // Double-tap zoom is disabled to eliminate the 300ms gesture arena slop lag
         expect(pdfViewer.enableDoubleTapZooming, isFalse);
         // Default interaction mode is pan for smooth 60 FPS scrolling without text hit-test contention

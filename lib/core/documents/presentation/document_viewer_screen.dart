@@ -1778,6 +1778,15 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
 
     final isDesktop = PlatformLayoutHelper.isDesktop(context);
     final isBigScreen = isDesktop || MediaQuery.of(context).size.width >= 768.0;
+    // The mobile scroll thumb occupies a 48-point strip on the scrolling edge.
+    final hasMobileScrollThumb = !isDesktop && _isPdfLoaded && _pageCount > 1;
+    final zoomRightInset =
+        hasMobileScrollThumb && _pageLayoutMode == PdfPageLayoutMode.continuous
+        ? AppSpacing.md + 48.0
+        : AppSpacing.md;
+    final zoomBottomInset = hasMobileScrollThumb
+        ? AppSpacing.md + 48.0
+        : AppSpacing.md;
 
     return Column(
       children: [
@@ -1905,8 +1914,8 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                             pageLayoutMode: _pageLayoutMode,
                             interactionMode: _effectiveInteractionMode,
                             maxZoomLevel: kPdfViewerMaxZoomLevel,
-                            canShowScrollHead: isDesktop,
-                            canShowScrollStatus: isDesktop,
+                            canShowScrollHead: true,
+                            canShowScrollStatus: true,
                             enableTextSelection: true,
                             canShowTextSelectionMenu: false,
                             canShowPasswordDialog: true,
@@ -1959,6 +1968,7 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                             onPageChanged: (details) {
                               _selectedPageIndexNotifier.value =
                                   details.newPageNumber - 1;
+                              _hideFloatingSelectionMenu();
                             },
                             onTextSelectionChanged: _handleTextSelectionChanged,
                             onAnnotationAdded: (_) => _onAnnotationMutated(),
@@ -1983,8 +1993,8 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
                       )
                     else if (_activeAnnotationMode == PdfAnnotationMode.none)
                       Positioned(
-                        right: AppSpacing.md,
-                        bottom: AppSpacing.md,
+                        right: zoomRightInset,
+                        bottom: zoomBottomInset,
                         child: _buildFloatingZoomPill(colors),
                       ),
                   ],

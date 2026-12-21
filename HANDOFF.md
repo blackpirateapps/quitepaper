@@ -29,6 +29,17 @@ Readers can choose Go to page from Document options or tap the page count in
 the header. The dialog validates one-based page numbers against the loaded
 PDF and updates the page count and thumbnail selection through the viewer.
 
+## PDF scrollbar — December 21, 2026
+
+The mobile viewer shows Syncfusion's numbered scroll thumb on scrollable
+multi-page PDFs. Dragging it displays the current and total page numbers.
+Continuous view uses the right edge and Single Page View uses the bottom
+edge. The floating zoom controls leave room for both the thumb and the
+page status.
+
+Static analysis and 36 focused viewer and thumbnail tests passed. A simulated
+mobile gesture check covered dragging the thumb and pinching to zoom.
+
 ## PR #21 Rust dependency checks — December 20, 2026
 
 The watched import workflow audits the shared Rust lockfile, including CLI
