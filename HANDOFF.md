@@ -8,6 +8,23 @@ Welcome to **Quiet Paper**! This repository is an offline-first notes applicatio
 
 ---
 
+## PDF viewer audit and benchmarks — December 23, 2026
+
+Audited `main` at `d497341` and recorded 14 findings with proposed fixes.
+Focused probes reproduced lost PDF form edits, an endless spinner from
+missing or locked note cards, stale search state after reload, and an
+annotation save recreating a reverted derivative. The report records which
+findings came from widget probes, native Linux runs, and source review.
+
+On the 500-page workload, median time to the destination page raster was
+260 ms with the sidebar closed, 825 ms with an initially cold sidebar, and
+224 ms on the warm sidebar replay. A long-document search was still
+incomplete at 15 seconds. Static analysis was clean, 88 existing focused
+tests passed, and six observational probes passed. The audit includes
+benchmark methodology, evidence and replay steps.
+[PDF viewer audit](handoff/audits/pdf-viewer-2026-12-23/README.md) ·
+[Benchmarks](handoff/audits/pdf-viewer-2026-12-23/benchmark.md)
+
 ## PDF text selection — December 21, 2026
 
 The PDF canvas uses a translucent accent selection so text remains readable on
