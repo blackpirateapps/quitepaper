@@ -44,6 +44,7 @@ abstract final class TaskContentMerge {
       lm.due?.toString(),
       rm.due?.toString(),
     );
+    final description = _field(bm.description, lm.description, rm.description);
     String withoutCheck(String text, TaskOccurrence t) =>
         text.replaceRange(t.checkOffset, t.checkOffset + 1, ' ');
     final text = _field(
@@ -51,10 +52,15 @@ abstract final class TaskContentMerge {
       withoutCheck(lp, l.single),
       withoutCheck(rp, r.single),
     );
-    if (!state.ok || !date.ok || !text.ok) return null;
+    if (!state.ok || !date.ok || !description.ok || !text.ok) return null;
     final source = text.value as String;
     final target = TaskDocument.extract(source).single;
-    return '${TaskDocument.setCompleted(source, target, state.value as bool)}${TaskMetadata(id: bm.id, due: TaskDate.tryParse(date.value as String?)).comment}';
+    final metadata = TaskMetadata(
+      id: bm.id,
+      due: TaskDate.tryParse(date.value as String?),
+      description: description.value as String?,
+    );
+    return '${TaskDocument.setCompleted(source, target, state.value as bool)}${metadata.comment}';
   }
 
   static String? rich(String base, String local, String remote) {
@@ -114,10 +120,16 @@ abstract final class TaskContentMerge {
               lm.due?.toString(),
               rm.due?.toString(),
             );
-            if (!date.ok) return null;
+            final description = _field(
+              bm.description,
+              lm.description,
+              rm.description,
+            );
+            if (!date.ok || !description.ok) return null;
             out[key] = TaskMetadata(
               id: bm.id,
               due: TaskDate.tryParse(date.value as String?),
+              description: description.value as String?,
             ).toJson();
           } else {
             final field = _field(bb[key], lb[key], rb[key]);

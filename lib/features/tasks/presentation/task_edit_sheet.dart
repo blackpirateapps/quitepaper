@@ -6,13 +6,33 @@ import '../application/task_service.dart';
 import '../domain/task_document.dart';
 import 'task_modal.dart';
 
-Future<TaskCommit?> showTaskRename(
+Future<TaskCommit?> showTaskEdit(
   BuildContext context, {
   required String text,
-  required Future<TaskCommit> Function(String) onSave,
+  required String? description,
+  required Future<TaskCommit> Function(String, String?) onSave,
 }) => showTaskModal<TaskCommit>(
   context,
-  (_) => _Rename(text: text, onSave: onSave),
+  (_) => _TaskEdit(
+    text: text,
+    description: description,
+    onSave: (title, details) => onSave(title!, details),
+  ),
+);
+
+Future<bool?> showTaskDescriptionEdit(
+  BuildContext context, {
+  required String? description,
+  required Future<void> Function(String?) onSave,
+}) => showTaskModal<bool>(
+  context,
+  (_) => _TaskEdit(
+    description: description,
+    onSave: (_, details) async {
+      await onSave(details);
+      return true;
+    },
+  ),
 );
 
 Future<bool?> showTaskDelete(
@@ -54,28 +74,69 @@ Future<bool?> showTaskDelete(
   ),
 );
 
-class _Rename extends StatefulWidget {
-  const _Rename({required this.text, required this.onSave});
-  final String text;
-  final Future<TaskCommit> Function(String) onSave;
+class TaskDescriptionField extends StatelessWidget {
+  const TaskDescriptionField({
+    super.key,
+    required this.controller,
+    this.enabled = true,
+    this.autofocus = false,
+    this.error,
+  });
+
+  final TextEditingController controller;
+  final bool enabled;
+  final bool autofocus;
+  final String? error;
+
   @override
-  State<_Rename> createState() => _RenameState();
+  Widget build(BuildContext context) => TextField(
+    controller: controller,
+    enabled: enabled,
+    autofocus: autofocus,
+    minLines: 2,
+    maxLines: 4,
+    keyboardType: TextInputType.multiline,
+    decoration: InputDecoration(
+      labelText: 'Description (optional)',
+      alignLabelWithHint: true,
+      errorText: error,
+    ),
+  );
 }
 
-class _RenameState extends State<_Rename> {
-  late final text = TextEditingController(text: widget.text.split('\n').first);
+class _TaskEdit<T> extends StatefulWidget {
+  const _TaskEdit({this.text, required this.description, required this.onSave});
+  final String? text;
+  final String? description;
+  final Future<T> Function(String?, String?) onSave;
+  @override
+  State<_TaskEdit<T>> createState() => _TaskEditState<T>();
+}
+
+class _TaskEditState<T> extends State<_TaskEdit<T>> {
+  late final text = widget.text == null
+      ? null
+      : TextEditingController(text: widget.text!.split('\n').first);
+  late final description = TextEditingController(text: widget.description);
   bool busy = false;
   String? error;
   @override
   void dispose() {
-    text.dispose();
+    text?.dispose();
+    description.dispose();
     super.dispose();
   }
 
   Future<void> save() async {
-    if (busy || !text.value.composing.isCollapsed) return;
-    if (text.text.trim().isEmpty ||
-        text.text.contains(RegExp(r'[\r\n\u2028\u2029]'))) {
+    if (busy ||
+        text?.value.composing.isCollapsed == false ||
+        !description.value.composing.isCollapsed) {
+      return;
+    }
+    final title = text?.text;
+    if (title != null &&
+        ((title.trim().isEmpty && title != widget.text) ||
+            title.contains(RegExp(r'[\r\n\u2028\u2029]')))) {
       setState(() => error = 'Enter a task name on a single line.');
       return;
     }
@@ -84,7 +145,10 @@ class _RenameState extends State<_Rename> {
       error = null;
     });
     try {
-      final result = await widget.onSave(text.text.trim());
+      final result = await widget.onSave(
+        title,
+        TaskMetadata.normalizeDescription(description.text),
+      );
       if (mounted) Navigator.pop(context, result);
     } catch (e) {
       if (mounted) {
@@ -92,7 +156,7 @@ class _RenameState extends State<_Rename> {
           busy = false;
           error = e is StaleTask
               ? e.message
-              : 'Could not rename the task. Your draft is retained; try again.';
+              : 'Could not save the task. Your draft is retained. Try again.';
         });
       }
     }
@@ -100,7 +164,7 @@ class _RenameState extends State<_Rename> {
 
   @override
   Widget build(BuildContext context) => TaskModal(
-    title: 'Rename task',
+    title: text == null ? 'Task description' : 'Edit task',
     busy: busy,
     actions: Row(
       children: [
@@ -124,14 +188,30 @@ class _RenameState extends State<_Rename> {
     ),
     child: SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-      child: TextField(
-        controller: text,
-        autofocus: true,
-        enabled: !busy,
-        maxLines: null,
-        textInputAction: TextInputAction.done,
-        onSubmitted: (_) => save(),
-        decoration: InputDecoration(labelText: 'Task name', errorText: error),
+      child: Column(
+        children: [
+          if (text != null) ...[
+            TextField(
+              controller: text,
+              autofocus: true,
+              enabled: !busy,
+              maxLines: null,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => save(),
+              decoration: InputDecoration(
+                labelText: 'Task name',
+                errorText: error,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          TaskDescriptionField(
+            controller: description,
+            enabled: !busy,
+            autofocus: text == null,
+            error: text == null ? error : null,
+          ),
+        ],
       ),
     ),
   );

@@ -161,7 +161,7 @@ fn occurrences(content: &str) -> Result<Vec<Occurrence>> {
 fn markdown_metadata(text: &str) -> (&str, Option<Metadata>) {
     static COMMENT: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r" <!-- qp-task:v1 id=([0-9a-fA-F-]+)(?: due=([0-9]{4}-[0-9]{2}-[0-9]{2}))? -->$",
+            r" <!-- qp-task:v1 id=([0-9a-fA-F-]+)(?: due=([0-9]{4}-[0-9]{2}-[0-9]{2}))?(?: desc=[A-Za-z0-9+/]+={0,2})? -->$",
         )
         .unwrap()
     });
@@ -170,7 +170,8 @@ fn markdown_metadata(text: &str) -> (&str, Option<Metadata>) {
         return (text, None);
     };
     let prefix = &text[..parts.get(0).unwrap().start()];
-    if prefix.contains("<!--") || prefix.ends_with('\\') {
+    let trailing_slashes = prefix.bytes().rev().take_while(|&b| b == b'\\').count();
+    if prefix.contains("<!--") || trailing_slashes % 2 != 0 {
         return (text, None);
     }
     let mut open = None;
@@ -274,12 +275,12 @@ fn markdown_occurrences(content: &str) -> Vec<Occurrence> {
             .filter(|_| indent < 4 || indent_of_list.is_some())
         {
             let prefix = parts.get(1).unwrap();
-            let text = line[prefix.end() + 2..].trim_start();
+            let text = &line[prefix.end() + 2..];
             let (text, metadata) = markdown_metadata(text);
             indent_of_list = Some(indent);
             items.push(Occurrence {
                 marker: Marker::Markdown(start + prefix.end()),
-                text: text.into(),
+                text: text.trim_start().into(),
                 heading: heading.clone(),
                 completed: &parts[2] != " ",
                 metadata,
@@ -435,7 +436,7 @@ mod tests {
     #[test]
     fn markdown_writes_only_the_selected_marker_and_queues_the_canonical_note() {
         let source = format!(
-            "---\r\n- [ ] yaml\r\n---\r\n# Work\r\n> 1) [ ] **বাংলা** <!-- qp-task:v1 id={ID} due=2026-11-26 -->\r\n>    details\r\n\r\n~~~md\r\n- [ ] fenced\r\n~~~\r\n<!--\r\n- [ ] hidden\r\n-->\r\n\r\nDone\r\n    - [ ] indented code\r\n"
+            "---\r\n- [ ] yaml\r\n---\r\n# Work\r\n> 1) [ ] **বাংলা** <!-- qp-task:v1 id={ID} due=2026-11-26 desc=Rmlyc3QgbGluZQpTZWNvbmQgbGluZQ== -->\r\n>    details\r\n\r\n~~~md\r\n- [ ] fenced\r\n~~~\r\n<!--\r\n- [ ] hidden\r\n-->\r\n\r\nDone\r\n    - [ ] indented code\r\n"
         );
         let (_dir, db) = fixture(&source);
         db.0.execute_batch(

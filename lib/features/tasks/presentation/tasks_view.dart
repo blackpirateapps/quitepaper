@@ -18,6 +18,7 @@ import 'task_capture_dialog.dart';
 import 'task_date_picker.dart';
 import 'task_tag_filter.dart';
 import 'task_edit_sheet.dart';
+import 'task_row_parts.dart';
 
 class TasksView extends ConsumerStatefulWidget {
   const TasksView({super.key, this.onNoteSelected, this.onMenu});
@@ -245,7 +246,7 @@ class _TasksState extends ConsumerState<TasksView> with WidgetsBindingObserver {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 20, 12, 16),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
             child: Row(
               children: [
                 if (widget.onMenu != null) ...[
@@ -261,6 +262,8 @@ class _TasksState extends ConsumerState<TasksView> with WidgetsBindingObserver {
                 Expanded(
                   child: Text(
                     'Tasks',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: context.appTypography.title.copyWith(
                       fontFamily: 'serif',
                       fontSize: 36,
@@ -426,13 +429,21 @@ class _TasksState extends ConsumerState<TasksView> with WidgetsBindingObserver {
                       completed,
                     ) +
                     24;
-                if (constraints.maxWidth < tabsWidth + 104 + 16) {
+                if (constraints.maxWidth < 380 ||
+                    constraints.maxWidth < tabsWidth + 104 + 32) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: tabs,
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(color: colors.divider),
+                          ),
+                        ),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: tabs,
+                        ),
                       ),
                       Align(alignment: Alignment.centerRight, child: tagPicker),
                     ],
@@ -476,7 +487,7 @@ class _TasksState extends ConsumerState<TasksView> with WidgetsBindingObserver {
               ),
             ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Divider(height: 1, color: colors.divider),
           ),
           Expanded(
@@ -517,12 +528,20 @@ class _TasksState extends ConsumerState<TasksView> with WidgetsBindingObserver {
                           final entry = display[index];
                           if (entry is TaskGroup ||
                               entry is _TaskSourceHeading) {
-                            return Padding(
-                              padding: EdgeInsets.fromLTRB(
-                                24,
-                                index == 0 ? 28 : 24,
-                                24,
-                                10,
+                            return Container(
+                              margin: const EdgeInsets.symmetric(
+                                horizontal: 24,
+                              ),
+                              decoration: BoxDecoration(
+                                border: index == 0
+                                    ? null
+                                    : Border(
+                                        top: BorderSide(color: colors.divider),
+                                      ),
+                              ),
+                              padding: EdgeInsets.only(
+                                top: index == 0 ? 12 : 14,
+                                bottom: 4,
                               ),
                               child: entry is _TaskSourceHeading
                                   ? sourceLink(entry.item, heading: true)
@@ -534,7 +553,7 @@ class _TasksState extends ConsumerState<TasksView> with WidgetsBindingObserver {
                                         TaskGroup.undated => 'No date',
                                         TaskGroup.completed => 'Completed',
                                       },
-                                      style: context.appTypography.body
+                                      style: context.appTypography.bodySmall
                                           .copyWith(
                                             fontWeight: FontWeight.w600,
                                             color: colors.textSecondary,
@@ -564,7 +583,7 @@ class _TasksState extends ConsumerState<TasksView> with WidgetsBindingObserver {
       child: InkWell(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 16),
+          padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
@@ -601,43 +620,36 @@ class _TasksState extends ConsumerState<TasksView> with WidgetsBindingObserver {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(width: 12),
-              SizedBox(
-                width: 48,
-                height: 48,
-                child: Checkbox(
-                  value: task.completed,
-                  shape: const CircleBorder(),
-                  side: BorderSide(color: colors.iconSecondary, width: 1.5),
-                  activeColor: colors.accent,
-                  onChanged: disabled
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 16, 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TaskCheckbox(
+                  completed: task.completed,
+                  title: task.text,
+                  onPressed: disabled
                       ? null
-                      : (value) => mutate(
+                      : () => mutate(
                           item,
                           () => ref
                               .read(taskServiceProvider)
-                              .setCompleted(item, value!),
+                              .setCompleted(item, !task.completed),
                         ),
-                  semanticLabel:
-                      '${task.completed ? 'Reopen' : 'Complete'} ${task.text}',
                 ),
-              ),
-              Expanded(
-                child: Semantics(
-                  expanded: expanded,
-                  child: InkWell(
-                    onTap: () => setState(
-                      () => expandedTask = expanded ? null : item.key,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 9, 24, 9),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Semantics(
+                        expanded: expanded,
+                        child: InkWell(
+                          onTap: () => setState(
+                            () => expandedTask = expanded ? null : item.key,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 7),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -645,65 +657,49 @@ class _TasksState extends ConsumerState<TasksView> with WidgetsBindingObserver {
                                   task.text.isEmpty
                                       ? 'Untitled task'
                                       : task.text,
-                                  style: context.appTypography.bodyLarge
-                                      .copyWith(
-                                        color: colors.textPrimary,
-                                        height: 1.4,
-                                        decoration: task.completed
-                                            ? TextDecoration.lineThrough
-                                            : null,
-                                      ),
+                                  style: taskTitleStyle(
+                                    context,
+                                    completed: task.completed,
+                                  ),
                                 ),
-                                if (showSource) ...[
-                                  const SizedBox(height: 2),
-                                  sourceLink(item),
-                                  if (task.heading != null)
-                                    Text(
-                                      task.heading!,
-                                      style: context.appTypography.bodySmall
-                                          .copyWith(
-                                            color: colors.textSecondary,
-                                          ),
-                                    ),
-                                ] else if (task.heading != null)
-                                  Text(
-                                    task.heading!,
-                                    style: context.appTypography.bodySmall
-                                        .copyWith(color: colors.textSecondary),
-                                  ),
-                                if (due != null && !expanded)
-                                  Text(
-                                    dateLabel,
-                                    style: context.appTypography.bodySmall
-                                        .copyWith(
-                                          color: overdue
-                                              ? colors.accent
-                                              : colors.textSecondary,
-                                        ),
-                                  ),
+                                TaskDescription(task.description),
                               ],
                             ),
                           ),
-                          if (expanded)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4, left: 8),
-                              child: Icon(
-                                PhosphorIconsRegular.caretUp,
-                                size: 18,
-                                color: colors.iconSecondary,
-                              ),
-                            ),
-                        ],
+                        ),
                       ),
-                    ),
+                      if (showSource) sourceLink(item),
+                      if (task.heading != null)
+                        Text(
+                          task.heading!,
+                          style: context.appTypography.bodySmall.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      if (due != null && !expanded)
+                        Text(
+                          dateLabel,
+                          style: context.appTypography.bodySmall.copyWith(
+                            color: overdue
+                                ? colors.accent
+                                : colors.textSecondary,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 4),
+                TaskScheduleButton(
+                  due: due,
+                  label: dateLabel,
+                  onPressed: disabled ? null : () => editDate(item),
+                ),
+              ],
+            ),
           ),
           if (expanded)
             Padding(
-              padding: const EdgeInsets.fromLTRB(64, 0, 16, 4),
+              padding: const EdgeInsets.fromLTRB(60, 0, 16, 8),
               child: Wrap(
                 spacing: 16,
                 children: [
@@ -728,12 +724,12 @@ class _TasksState extends ConsumerState<TasksView> with WidgetsBindingObserver {
                       minimumSize: const Size(0, 28),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                    onPressed: disabled ? null : () => renameTask(item),
+                    onPressed: disabled ? null : () => editTask(item),
                     icon: const Icon(
                       PhosphorIconsRegular.pencilSimple,
                       size: 16,
                     ),
-                    label: const Text('Rename'),
+                    label: const Text('Edit task'),
                   ),
                   TextButton.icon(
                     style: TextButton.styleFrom(
@@ -799,16 +795,18 @@ class _TasksState extends ConsumerState<TasksView> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> renameTask(TaskItem item) async {
-    final result = await showTaskRename(
+  Future<void> editTask(TaskItem item) async {
+    final result = await showTaskEdit(
       context,
       text: item.occurrence.text,
-      onSave: (text) => ref.read(taskServiceProvider).rename(item, text),
+      description: item.occurrence.description,
+      onSave: (text, description) =>
+          ref.read(taskServiceProvider).edit(item, text, description),
     );
     if (result != null && mounted) {
       setState(() => expandedTask = null);
       listFocus.requestFocus();
-      committed(result, 'Task renamed');
+      committed(result, 'Task updated');
     }
   }
 

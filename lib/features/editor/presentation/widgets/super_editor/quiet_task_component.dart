@@ -1,5 +1,8 @@
 import '../../../domain/task_metadata.dart';
 import '../../../../tasks/presentation/task_date_picker.dart';
+import '../../../../tasks/presentation/task_edit_sheet.dart';
+import '../../../../tasks/presentation/task_row_parts.dart';
+import '../../../../tasks/domain/task_document.dart' show StaleTask;
 import 'package:uuid/uuid.dart';
 import 'dart:async';
 
@@ -20,11 +23,13 @@ class QuietTaskComponentBuilder implements ComponentBuilder {
     this._editor, {
     this.smartTaskController,
     this.placeholder = 'New task...',
+    this.readOnly = false,
   });
 
   final Editor _editor;
   final SmartTaskController? smartTaskController;
   final String placeholder;
+  final bool readOnly;
 
   @override
   TaskComponentViewModel? createViewModel(
@@ -72,28 +77,31 @@ class QuietTaskComponentBuilder implements ComponentBuilder {
       }
     }
 
+    final metadata = TaskMetadata.fromJson(node.metadata['qp-task']);
     return QuietTaskComponentViewModel(
       nodeId: node.id,
       createdAt: node.metadata[NodeMetadata.createdAt],
       padding: EdgeInsets.zero,
       indent: node.indent,
       isComplete: node.isComplete,
-      setComplete: (bool isComplete) {
-        if (smartTaskController != null) {
-          smartTaskController!.toggleTaskCompletion(
-            editor: _editor,
-            nodeId: node.id,
-            isComplete: isComplete,
-          );
-        } else {
-          _editor.execute([
-            ChangeTaskCompletionRequest(
-              nodeId: node.id,
-              isComplete: isComplete,
-            ),
-          ]);
-        }
-      },
+      setComplete: readOnly
+          ? null
+          : (bool isComplete) {
+              if (smartTaskController != null) {
+                smartTaskController!.toggleTaskCompletion(
+                  editor: _editor,
+                  nodeId: node.id,
+                  isComplete: isComplete,
+                );
+              } else {
+                _editor.execute([
+                  ChangeTaskCompletionRequest(
+                    nodeId: node.id,
+                    isComplete: isComplete,
+                  ),
+                ]);
+              }
+            },
       text: node.text,
       textDirection: textDirection,
       textAlignment: textDirection == TextDirection.ltr
@@ -107,20 +115,55 @@ class QuietTaskComponentBuilder implements ComponentBuilder {
       completedCount: completedCount,
       onToggleCollapse: onToggleCollapse,
       placeholder: placeholder,
-      taskMetadata: TaskMetadata.fromJson(node.metadata['qp-task']),
-      onSetDate: (date) {
-        final live = _editor.document.getNodeById(node.id);
-        if (live is! TaskNode) return;
-        final old = TaskMetadata.fromJson(live.metadata['qp-task']);
-        final data = TaskMetadata(id: old?.id ?? const Uuid().v4(), due: date);
-        _editor.execute([
-          ReplaceNodeRequest(
-            existingNodeId: live.id,
-            newNode: live.copyWithAddedMetadata({'qp-task': data.toJson()}),
-          ),
-        ]);
-      },
+      taskMetadata: metadata,
+      onSetDate: readOnly
+          ? null
+          : (date) {
+              _updateMetadata(
+                node.id,
+                (live) => live?.due == metadata?.due && live?.due != date
+                    ? (live ?? TaskMetadata(id: const Uuid().v4())).withDate(
+                        date,
+                      )
+                    : null,
+              );
+            },
+      onSetDescription: readOnly
+          ? null
+          : (description) {
+              _updateMetadata(node.id, (live) {
+                if (live?.description != metadata?.description) {
+                  throw const StaleTask();
+                }
+                return live?.description == description
+                    ? null
+                    : (live ?? TaskMetadata(id: const Uuid().v4()))
+                          .withDescription(description);
+              });
+            },
     );
+  }
+
+  void _updateMetadata(
+    String nodeId,
+    TaskMetadata? Function(TaskMetadata?) update,
+  ) {
+    final node = _editor.document.getNodeById(nodeId);
+    if (node is! TaskNode) throw const StaleTask();
+    final raw = node.metadata['qp-task'];
+    final current = TaskMetadata.fromJson(raw);
+    if (raw != null && current == null) {
+      throw const StaleTask('Repair unsupported task metadata in Source mode.');
+    }
+    final next = update(current);
+    if (next != null) {
+      _editor.execute([
+        ReplaceNodeRequest(
+          existingNodeId: node.id,
+          newNode: node.copyWithAddedMetadata({'qp-task': next.toJson()}),
+        ),
+      ]);
+    }
   }
 
   @override
@@ -169,10 +212,12 @@ class QuietTaskComponentViewModel extends TaskComponentViewModel {
     this.placeholder = 'New task...',
     this.taskMetadata,
     this.onSetDate,
+    this.onSetDescription,
   });
 
   final TaskMetadata? taskMetadata;
   final void Function(TaskDate?)? onSetDate;
+  final void Function(String?)? onSetDescription;
 
   final bool isCollapseSummary;
   final bool isExpandedHeader;
@@ -186,6 +231,7 @@ class QuietTaskComponentViewModel extends TaskComponentViewModel {
     return QuietTaskComponentViewModel(
       taskMetadata: taskMetadata,
       onSetDate: onSetDate,
+      onSetDescription: onSetDescription,
       nodeId: nodeId,
       createdAt: createdAt,
       maxWidth: maxWidth,
@@ -221,6 +267,7 @@ class QuietTaskComponentViewModel extends TaskComponentViewModel {
           other is QuietTaskComponentViewModel &&
           runtimeType == other.runtimeType &&
           taskMetadata == other.taskMetadata &&
+          (onSetDate == null) == (other.onSetDate == null) &&
           isCollapseSummary == other.isCollapseSummary &&
           isExpandedHeader == other.isExpandedHeader &&
           isHiddenInCollapse == other.isHiddenInCollapse &&
@@ -338,16 +385,26 @@ class _QuietTaskComponentState extends State<QuietTaskComponent>
 
   TextStyle _computeStyles(Set<Attribution> attributions) {
     final style = widget.viewModel.textStyleBuilder(attributions);
-    return _isEffectiveComplete
-        ? style.copyWith(
-            decoration: style.decoration == null
-                ? TextDecoration.lineThrough
-                : TextDecoration.combine([
-                    TextDecoration.lineThrough,
-                    style.decoration!,
-                  ]),
-          )
-        : style;
+    final title = taskTitleStyle(
+      context,
+      completed: _isEffectiveComplete,
+      fontSize: style.fontSize,
+    );
+    return style.copyWith(
+      fontFamily: attributions.contains(codeAttribution)
+          ? style.fontFamily
+          : title.fontFamily,
+      fontFamilyFallback: title.fontFamilyFallback ?? style.fontFamilyFallback,
+      height: title.height,
+      color: _isEffectiveComplete ? title.color : style.color ?? title.color,
+      decorationThickness: title.decorationThickness,
+      decoration: _isEffectiveComplete
+          ? TextDecoration.combine([
+              TextDecoration.lineThrough,
+              if (style.decoration != null) style.decoration!,
+            ])
+          : style.decoration,
+    );
   }
 
   void _onCheckboxTap() {
@@ -380,37 +437,38 @@ class _QuietTaskComponentState extends State<QuietTaskComponent>
     required bool isExpanded,
     required VoidCallback? onTap,
   }) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
+    return Semantics(
+      expanded: isExpanded,
+      child: InkWell(
+        onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 6.0, horizontal: 2.0),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: colors.divider)),
+          ),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 PhosphorIconsRegular.checkCircle,
-                size: 17.0,
+                size: 17,
                 color: colors.accent,
               ),
-              const SizedBox(width: 8.0),
-              Text(
-                '$count completed items',
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w500,
-                  color: colors.textSecondary,
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  '$count completed items',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodyMedium?.copyWith(color: colors.textSecondary),
                 ),
               ),
-              const SizedBox(width: 4.0),
+              const SizedBox(width: 4),
               Icon(
                 isExpanded
                     ? PhosphorIconsBold.caretDown
                     : PhosphorIconsBold.caretRight,
-                size: 13.0,
-                color: colors.textTertiary,
+                size: 13,
+                color: colors.iconSecondary,
               ),
             ],
           ),
@@ -423,124 +481,140 @@ class _QuietTaskComponentState extends State<QuietTaskComponent>
     final quietVm = widget.viewModel is QuietTaskComponentViewModel
         ? widget.viewModel as QuietTaskComponentViewModel
         : null;
-    final placeholder = quietVm?.placeholder ?? 'New task...';
-
-    // Calculate optical top padding for checkbox based on typography:
-    // (firstLineHeight - iconSize) / 2 centers the icon with the first line of text and caret.
-    final style = widget.viewModel.textStyleBuilder({});
-    final fontSize = style.fontSize ?? 18.0;
-    final lineHeight = style.height ?? 1.6;
-    final firstLineHeight = fontSize * lineHeight;
-    const checkboxSize = 20.0;
-    final topPadding = ((firstLineHeight - checkboxSize) / 2).clamp(
-      0.0,
-      double.infinity,
-    );
-
+    final metadata = quietVm?.taskMetadata;
     return Directionality(
       textDirection: widget.viewModel.textDirection,
       child: AnimatedOpacity(
         opacity: _isPendingAnimation ? 0.35 : 1.0,
         duration: const Duration(milliseconds: 250),
         curve: Curves.easeOut,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6.0),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: widget.viewModel.indentCalculator(
-                  widget.viewModel.textStyleBuilder({}),
-                  widget.viewModel.indent,
-                ),
-              ),
-              Padding(
-                padding: EdgeInsets.only(top: topPadding, right: 8.0),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: widget.viewModel.setComplete != null
-                      ? _onCheckboxTap
-                      : null,
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: Container(
-                      width: checkboxSize,
-                      height: checkboxSize,
-                      alignment: Alignment.center,
-                      child: Icon(
-                        _isEffectiveComplete
-                            ? PhosphorIconsFill.checkSquare
-                            : PhosphorIconsRegular.square,
-                        size: checkboxSize,
-                        color: _isEffectiveComplete
-                            ? colors.accent
-                            : colors.textTertiary,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Stack(
-                  fit: StackFit.passthrough,
-                  alignment: AlignmentDirectional.topStart,
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: LayoutBuilder(
+                builder: (context, constraints) => Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (widget.viewModel.text.isEmpty)
-                      IgnorePointer(
-                        child: Text(
-                          placeholder,
-                          style: _computeStyles({}).copyWith(
-                            color: colors.textTertiary.withValues(alpha: 0.5),
-                          ),
+                    SizedBox(
+                      width: widget.viewModel
+                          .indentCalculator(
+                            widget.viewModel.textStyleBuilder({}),
+                            widget.viewModel.indent,
+                          )
+                          .clamp(0.0, constraints.maxWidth / 3),
+                    ),
+                    TaskCheckbox(
+                      completed: _isEffectiveComplete,
+                      title: widget.viewModel.text.toPlainText(),
+                      onPressed: widget.viewModel.setComplete == null
+                          ? null
+                          : _onCheckboxTap,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Stack(
+                              fit: StackFit.passthrough,
+                              alignment: AlignmentDirectional.topStart,
+                              children: [
+                                if (widget.viewModel.text.isEmpty)
+                                  IgnorePointer(
+                                    child: Text(
+                                      quietVm?.placeholder ?? 'New task...',
+                                      style: _computeStyles({}).copyWith(
+                                        color: colors.textTertiary.withValues(
+                                          alpha: 0.5,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                TextComponent(
+                                  key: _textKey,
+                                  text: widget.viewModel.text,
+                                  textDirection: widget.viewModel.textDirection,
+                                  textAlign: widget.viewModel.textAlignment,
+                                  maxLines: widget.viewModel.maxLines,
+                                  overflow: widget.viewModel.overflow,
+                                  textStyleBuilder: _computeStyles,
+                                  inlineWidgetBuilders:
+                                      widget.viewModel.inlineWidgetBuilders,
+                                  textSelection: widget.viewModel.selection,
+                                  selectionColor:
+                                      widget.viewModel.selectionColor,
+                                  highlightWhenEmpty:
+                                      widget.viewModel.highlightWhenEmpty,
+                                  underlines: widget.viewModel
+                                      .createUnderlines(),
+                                  showDebugPaint: widget.showDebugPaint,
+                                ),
+                              ],
+                            ),
+                            TaskDescription(metadata?.description),
+                          ],
                         ),
                       ),
-                    TextComponent(
-                      key: _textKey,
-                      text: widget.viewModel.text,
-                      textDirection: widget.viewModel.textDirection,
-                      textAlign: widget.viewModel.textAlignment,
-                      maxLines: widget.viewModel.maxLines,
-                      overflow: widget.viewModel.overflow,
-                      textStyleBuilder: _computeStyles,
-                      inlineWidgetBuilders:
-                          widget.viewModel.inlineWidgetBuilders,
-                      textSelection: widget.viewModel.selection,
-                      selectionColor: widget.viewModel.selectionColor,
-                      highlightWhenEmpty: widget.viewModel.highlightWhenEmpty,
-                      underlines: widget.viewModel.createUnderlines(),
-                      showDebugPaint: widget.showDebugPaint,
                     ),
+                    if (quietVm?.onSetDescription case final setDescription?)
+                      TaskRowAction(
+                        icon: PhosphorIconsRegular.pencilSimple,
+                        tooltip: metadata?.description == null
+                            ? 'Add description'
+                            : 'Edit description',
+                        onPressed: () => showTaskDescriptionEdit(
+                          context,
+                          description: metadata?.description,
+                          onSave: (value) async {
+                            if (!mounted) throw const StaleTask();
+                            setDescription(value);
+                          },
+                        ),
+                      ),
+                    if (quietVm?.onSetDate != null || metadata?.due != null)
+                      TaskScheduleButton(
+                        due: metadata?.due,
+                        onPressed: quietVm?.onSetDate == null
+                            ? null
+                            : () => _editDate(quietVm!),
+                      ),
                   ],
                 ),
               ),
-              if (quietVm != null)
-                IconButton(
-                  tooltip: quietVm.taskMetadata?.due == null
-                      ? 'Add due date'
-                      : 'Due ${quietVm.taskMetadata!.due}',
-                  icon: Icon(
-                    Icons.event_outlined,
-                    size: 18,
-                    color: colors.textSecondary,
-                  ),
-                  onPressed: widget.viewModel.setComplete == null
-                      ? null
-                      : () async {
-                          final picked = await showTaskDatePicker(
-                            context,
-                            today: TaskDate.local(DateTime.now()),
-                            current: quietVm.taskMetadata?.due,
-                          );
-                          if (picked != null && mounted) {
-                            quietVm.onSetDate?.call(picked.value);
-                          }
-                        },
-                ),
-            ],
-          ),
+            ),
+            // A painted container intercepts the editor's document gestures.
+            PositionedDirectional(
+              start: 0,
+              end: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: Divider(height: 1, color: colors.divider),
+              ),
+            ),
+          ],
         ),
       ),
     );
+  }
+
+  Future<void> _editDate(QuietTaskComponentViewModel task) async {
+    final picked = await showTaskDatePicker(
+      context,
+      today: TaskDate.local(DateTime.now()),
+      current: task.taskMetadata?.due,
+      taskTitle: task.text.toPlainText(),
+    );
+    if (picked == null || !mounted) return;
+    try {
+      task.onSetDate?.call(picked.value);
+    } on StaleTask catch (error) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
+    }
   }
 
   @override
@@ -559,17 +633,20 @@ class _QuietTaskComponentState extends State<QuietTaskComponent>
       children: [
         if (quietVm != null &&
             (quietVm.isCollapseSummary || quietVm.isExpandedHeader))
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: _buildSummaryHeader(
-              context: context,
-              colors: colors,
-              count: quietVm.completedCount,
-              isExpanded: quietVm.isExpandedHeader,
-              onTap: quietVm.onToggleCollapse,
-            ),
+          _buildSummaryHeader(
+            context: context,
+            colors: colors,
+            count: quietVm.completedCount,
+            isExpanded: quietVm.isExpandedHeader,
+            onTap: quietVm.onToggleCollapse,
           ),
-        Offstage(offstage: _isFolded, child: _buildTaskRow(context, colors)),
+        Offstage(
+          offstage: _isFolded,
+          child: ExcludeFocus(
+            excluding: _isFolded,
+            child: _buildTaskRow(context, colors),
+          ),
+        ),
       ],
     );
   }

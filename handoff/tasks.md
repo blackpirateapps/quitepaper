@@ -62,6 +62,13 @@ these checks do not establish physical-device acceptance.
 
 ## Editing tasks and filtering tags
 
+Edit task opens the title and optional multiline description together. New task
+accepts the same description field. In Visual and Super Editor, the pencil
+opens the description field for that row and the title remains editable inline.
+Clearing the description field removes the value. The description is searchable
+in Tasks, wraps under the title, and stays readable when the task is completed.
+Note preview displays descriptions as plain text.
+
 Rename/Delete use the same note persistence and attached-editor barrier as dates
 and completion. Rename accepts one literal line and preserves completion, date,
 identity, unrelated note content, and Markdown prefix/continuation/line endings.
@@ -105,6 +112,16 @@ ID is ambiguous: commands refuse to guess. Legacy tasks have a content SHA-256
 and document ordinal, valid only for that exact content. Durable IDs can resolve
 across later content revisions when unique and when the affected field still has
 its expected value.
+
+Descriptions use an optional `description` string in the rich `task` object
+and an optional `desc=` field after the due date in the Markdown comment. The
+Markdown field carries Base64-encoded UTF-8 so the comment stays on one line.
+Legacy tasks have no description until one is saved. Copies and templates keep
+the description. The existing merge path merges independent description, date
+and completion changes on an identified task. Schema 27 adds a nullable
+`task_index.description` column and refreshes candidate notes from their
+canonical content where needed. The CLI continues to recognize IDs and dates and
+preserves descriptions when toggling completion.
 
 Dates are calendar strings, with no UTC conversion. Today/Tomorrow and localized
 calendar labels are presentation values. The Tasks view checks local midnight,

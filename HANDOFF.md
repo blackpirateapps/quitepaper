@@ -8,6 +8,28 @@ Welcome to **Quiet Paper**! This repository is an offline-first notes applicatio
 
 ---
 
+## Task rows and descriptions — December 25, 2026
+
+Tasks and the Visual and Super Editor checklists share circular completion
+controls, sans-serif titles, muted descriptions and a compact calendar action.
+Completed titles use a light strikethrough, and thin rules separate editor rows
+and task groups. The Tasks pane keeps its tabs, counts, tags, note links and date
+groups. Super Editor keeps the expandable completed-items count.
+
+New task and Edit task accept an optional multiline description. The pencil
+beside an in-note task edits its description while the title stays editable
+inline. Saving an empty description clears it. Descriptions appear in Tasks
+search and note preview. They travel with the note in the existing sync flow.
+Schema 27 adds a nullable description to the local task index and queues
+reindexing for descriptions that were already synced before the upgrade.
+The [Tasks guide](handoff/tasks.md) documents the canonical formats and controls.
+
+Static analysis and 191 focused Flutter tests passed, along with three
+Rust task tests and three Dart–Rust CLI schema checks. Coverage includes
+reopening a file-backed notebook, migrating schema 26, concurrent sync edits,
+and wrapping at a 285 px pane width. Light and dark widget renders were
+inspected with the application’s Phosphor fonts.
+
 ## PDF viewer audit and benchmarks — December 23, 2026
 
 Audited `main` at `d497341` and recorded 14 findings with proposed fixes.

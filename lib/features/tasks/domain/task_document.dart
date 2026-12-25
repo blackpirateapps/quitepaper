@@ -28,6 +28,7 @@ class TaskOccurrence {
   final bool completed;
   final String? heading;
   final TaskMetadata? metadata;
+  String? get description => metadata?.description;
   final String? blockId;
 }
 
@@ -75,14 +76,19 @@ abstract final class TaskDocument {
       return result;
     }
     return MarkdownChecklistHelper.occurrences(content).map((item) {
-      final parsed = TaskMetadata.parseTerminal(item.text);
+      final parsed = TaskMetadata.parseTerminal(
+        content.substring(item.start, item.end),
+      );
+      final title = parsed.text
+          .substring(item.checkOffset + 2 - item.start)
+          .trimLeft();
       return TaskOccurrence(
         ordinal: item.ordinal,
         start: item.start,
         end: item.end,
         checkOffset: item.checkOffset,
         text: md.Document(extensionSet: md.ExtensionSet.gitHubWeb)
-            .parseInline([parsed.text, ...item.continuation].join('\n'))
+            .parseInline([title, ...item.continuation].join('\n'))
             .map((n) => n.textContent)
             .join(),
         completed: item.completed,
@@ -138,10 +144,27 @@ abstract final class TaskDocument {
     TaskDate? date, {
     String? newId,
   }) {
-    final metadata = TaskMetadata(
-      id: task.metadata?.id ?? newId ?? const Uuid().v4(),
-      due: date,
-    );
+    final metadata =
+        task.metadata ?? TaskMetadata(id: newId ?? const Uuid().v4());
+    return _setMetadata(content, task, metadata.withDate(date));
+  }
+
+  static String setDescription(
+    String content,
+    TaskOccurrence task,
+    String? description,
+  ) {
+    final value = TaskMetadata.normalizeDescription(description);
+    if (value == task.description) return content;
+    final metadata = task.metadata ?? TaskMetadata(id: const Uuid().v4());
+    return _setMetadata(content, task, metadata.withDescription(value));
+  }
+
+  static String _setMetadata(
+    String content,
+    TaskOccurrence task,
+    TaskMetadata metadata,
+  ) {
     if (RichDocument.isJson(content)) {
       final data = jsonDecode(content) as Map<String, dynamic>;
       final block = (data['blocks'] as List)[task.start] as Map;
@@ -158,14 +181,16 @@ abstract final class TaskDocument {
     final parsed = TaskMetadata.parseTerminal(line);
     if (parsed.metadata == null && line.contains('qp-task:')) {
       throw const StaleTask(
-        'Unrecognized task metadata. Repair it in Source mode before adding a date.',
+        'Unrecognized task metadata. Repair it in Source mode before editing task details.',
       );
     }
-    return content.replaceRange(
-      task.start,
-      task.end,
-      '${parsed.text}${metadata.comment}',
-    );
+    final updated = '${parsed.text}${metadata.comment}';
+    if (TaskMetadata.parseTerminal(updated).metadata == null) {
+      throw const StaleTask(
+        'Repair the task line’s Markdown before editing its details.',
+      );
+    }
+    return content.replaceRange(task.start, task.end, updated);
   }
 
   static String _literal(String text) => text.replaceAllMapped(
@@ -267,8 +292,9 @@ abstract final class TaskDocument {
     String content,
     String text,
     String captureId,
-    TaskDate? date,
-  ) {
+    TaskDate? date, {
+    String? description,
+  }) {
     if (!TaskMetadata.uuidPattern.hasMatch(captureId)) {
       throw const StaleTask(
         'Invalid capture identity. Reopen New task and try again.',
@@ -277,6 +303,7 @@ abstract final class TaskDocument {
     if (text.trim().isEmpty || text.contains(RegExp(r'[\r\n\u2028\u2029]'))) {
       throw const StaleTask('Enter one task on a single line.');
     }
+    final value = TaskMetadata.normalizeDescription(description);
     final existing = extract(
       content,
     ).where((t) => t.metadata?.id == captureId).toList();
@@ -284,14 +311,15 @@ abstract final class TaskDocument {
       if (existing.length != 1 ||
           existing.single.text != text.trim() ||
           existing.single.completed ||
-          existing.single.metadata?.due != date) {
+          existing.single.metadata?.due != date ||
+          existing.single.description != value) {
         throw const StaleTask(
           'This capture was already saved and has since changed. Open its destination to inspect it.',
         );
       }
       return content;
     }
-    final metadata = TaskMetadata(id: captureId, due: date);
+    final metadata = TaskMetadata(id: captureId, due: date, description: value);
     if (RichDocument.isJson(content)) {
       final data = jsonDecode(content) as Map<String, dynamic>;
       (data['blocks'] as List).add({
@@ -365,6 +393,7 @@ abstract final class TaskDocument {
         block['task'] = TaskMetadata(
           id: const Uuid().v4(),
           due: clearDates ? null : old.due,
+          description: old.description,
         ).toJson();
         changed = true;
       }
@@ -377,6 +406,7 @@ abstract final class TaskDocument {
       final fresh = TaskMetadata(
         id: const Uuid().v4(),
         due: clearDates ? null : task.metadata!.due,
+        description: task.description,
       );
       final line = result.substring(task.start, task.end);
       result = result.replaceRange(

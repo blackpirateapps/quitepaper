@@ -21,6 +21,8 @@ class MarkdownTaskOccurrence {
 }
 
 abstract final class MarkdownChecklistHelper {
+  static const previewTaskMarker = 'qp-task-preview:v1';
+
   /// Shared structural scan for source offsets. Preserves every source byte.
   /// Recognizes nested/quoted/ordered checkboxes, excludes frontmatter, fenced
   /// and indented literal blocks, and HTML blocks/comments.
@@ -155,58 +157,31 @@ abstract final class MarkdownChecklistHelper {
   static String preparePreviewMarkdown(
     String markdown, {
     bool applyCompletedStrikethrough = true,
+    bool includeTaskDescriptions = false,
   }) {
-    markdown = withoutTaskMetadata(markdown);
-    if (!applyCompletedStrikethrough || markdown.isEmpty) {
-      return markdown;
-    }
-
-    final lineSeparator = markdown.contains('\r\n') ? '\r\n' : '\n';
-    final lines = markdown.split(RegExp(r'\r?\n'));
-
-    bool inCodeFence = false;
-    String codeFenceMarker = '';
-
-    for (int i = 0; i < lines.length; i++) {
-      final line = lines[i];
-      final trimmed = line.trim();
-
-      if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
-        final marker = trimmed.substring(0, 3);
-        if (!inCodeFence) {
-          inCodeFence = true;
-          codeFenceMarker = marker;
-          continue;
-        } else if (trimmed.startsWith(codeFenceMarker)) {
-          inCodeFence = false;
-          codeFenceMarker = '';
-          continue;
+    var result = markdown;
+    for (final item in occurrences(markdown).reversed) {
+      final parsed = TaskMetadata.parseTerminal(
+        markdown.substring(item.start, item.end),
+      );
+      var line = parsed.text;
+      if (applyCompletedStrikethrough && item.completed) {
+        final match = _checkedItemRegex.firstMatch(line);
+        if (match != null) {
+          final title = match[2]!.trimRight();
+          if (title.isNotEmpty &&
+              !(title.length >= 4 && title.startsWith('~~') && title.endsWith('~~'))) {
+            line = '${match[1]}~~$title~~${line.substring(match[1]!.length + title.length)}';
+          }
         }
       }
-
-      if (inCodeFence) continue;
-
-      final match = _checkedItemRegex.firstMatch(line);
-      if (match != null) {
-        final prefix = match.group(1)!;
-        final rawContent = match.group(2)!;
-        final trimmedContent = rawContent.trim();
-
-        // Avoid double-wrapping or wrapping empty content
-        if (trimmedContent.isEmpty ||
-            (trimmedContent.startsWith('~~') && trimmedContent.endsWith('~~') && trimmedContent.length >= 4)) {
-          continue;
-        }
-
-        // Preserve trailing whitespace for markdown line break semantics
-        final endWhitespaceIdx = rawContent.length - (rawContent.length - rawContent.trimRight().length);
-        final contentText = rawContent.substring(0, endWhitespaceIdx);
-        final trailingSpace = rawContent.substring(endWhitespaceIdx);
-
-        lines[i] = '$prefix~~$contentText~~$trailingSpace';
+      if (includeTaskDescriptions && parsed.metadata?.description != null) {
+        line += parsed.metadata!.comment.replaceFirst(
+          'qp-task:v1', previewTaskMarker,
+        );
       }
+      result = result.replaceRange(item.start, item.end, line);
     }
-
-    return lines.join(lineSeparator);
+    return result;
   }
 }

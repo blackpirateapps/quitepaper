@@ -1,4 +1,7 @@
 import '../../../tasks/presentation/task_date_picker.dart';
+import '../../../tasks/presentation/task_edit_sheet.dart';
+import '../../../tasks/presentation/task_row_parts.dart';
+import '../../../tasks/domain/task_document.dart' show StaleTask;
 import '../../domain/task_metadata.dart';
 import 'package:uuid/uuid.dart';
 import 'dart:math' as math;
@@ -116,7 +119,6 @@ class _RichChecklistEditorState extends State<RichChecklistEditor> {
         if (!_controllers.containsKey(block.id)) {
           final ctrl = _ChecklistItemTextController(
             block: block,
-            contextGetter: () => context,
             stylesGetter: () => widget.controller.styles,
           );
           ctrl.addListener(() => _onTextChanged(ctrl.block.id, ctrl));
@@ -377,20 +379,49 @@ class _RichChecklistEditorState extends State<RichChecklistEditor> {
     );
     if (picked == null || !mounted) return;
     final live = widget.controller.document.findBlockById(blockId);
-    if (live is! ChecklistItemBlock || live.taskMetadata != block.taskMetadata) {
+    if (live is! ChecklistItemBlock ||
+        live.taskMetadata?.due != block.taskMetadata?.due ||
+        (live.taskData != null && live.taskMetadata == null)) {
       return;
     }
-    final blocks = [...widget.controller.document.blocks];
-    final index = widget.controller.document.findBlockIndexById(blockId);
-    blocks[index] = live.copyWith(
-      taskData: TaskMetadata(
-        id: live.taskMetadata?.id ?? const Uuid().v4(),
-        due: picked.value,
-      ).toJson(),
+    if (picked.value != live.taskMetadata?.due) {
+      final metadata = live.taskMetadata ?? TaskMetadata(id: const Uuid().v4());
+      _updateTaskMetadata(live, metadata.withDate(picked.value));
+    }
+  }
+
+  Future<void> _editDescription(ChecklistItemBlock block) async {
+    if (widget.readOnly) return;
+    await showTaskDescriptionEdit(
+      context,
+      description: block.taskMetadata?.description,
+      onSave: (description) async {
+        if (!mounted || widget.readOnly) throw const StaleTask();
+        final live = widget.controller.document.findBlockById(block.id);
+        if (live is! ChecklistItemBlock ||
+            live.taskMetadata?.description != block.taskMetadata?.description) {
+          throw const StaleTask();
+        }
+        if (live.taskData != null && live.taskMetadata == null) {
+          throw const StaleTask(
+            'Repair unsupported task metadata in Source mode.',
+          );
+        }
+        if (description == live.taskMetadata?.description) return;
+        final metadata =
+            live.taskMetadata ?? TaskMetadata(id: const Uuid().v4());
+        _updateTaskMetadata(live, metadata.withDescription(description));
+      },
     );
-    widget.controller.setDocument(
-      widget.controller.document.copyWith(blocks: blocks),
+  }
+
+  void _updateTaskMetadata(ChecklistItemBlock block, TaskMetadata metadata) {
+    final document = widget.controller.document;
+    final blocks = [...document.blocks];
+    blocks[document.findBlockIndexById(block.id)] = block.copyWith(
+      taskData: metadata.toJson(),
     );
+    widget.controller.setDocument(document.copyWith(blocks: blocks));
     widget.onChanged?.call(widget.controller.toMarkdown());
   }
 
@@ -540,8 +571,8 @@ class _RichChecklistEditorState extends State<RichChecklistEditor> {
     if (blockIndex + 1 >= doc.blocks.length) return KeyEventResult.ignored;
     final next = doc.blocks[blockIndex + 1];
     if (next is! ChecklistItemBlock) return KeyEventResult.ignored;
-    if (next.taskMetadata?.due != null) {
-      _confirmDatedJoin(block, next, ctrl.text.length);
+    if (next.taskMetadata?.due != null || next.taskMetadata?.description != null) {
+      _confirmTaskJoin(block, next, ctrl.text.length);
       return KeyEventResult.handled;
     }
     final blocks = List<RichBlock>.from(doc.blocks);
@@ -557,7 +588,7 @@ class _RichChecklistEditorState extends State<RichChecklistEditor> {
   }
 
   bool _joining = false;
-  Future<void> _confirmDatedJoin(
+  Future<void> _confirmTaskJoin(
     ChecklistItemBlock first,
     ChecklistItemBlock second,
     int offset,
@@ -568,8 +599,10 @@ class _RichChecklistEditorState extends State<RichChecklistEditor> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Join tasks?'),
-        content: const Text(
-          'The first task keeps its date. The second task’s date will be removed.',
+        content: Text(
+          second.taskMetadata?.description == null
+              ? 'The first task keeps its date. The second task’s date will be removed.'
+              : 'The first task keeps its details. Joining removes the second task’s description and any due date.',
         ),
         actions: [
           TextButton(
@@ -666,7 +699,8 @@ class _RichChecklistEditorState extends State<RichChecklistEditor> {
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
-    final styles = widget.controller.styles ?? MarkdownStyles.fromColors(colors);
+    final styles =
+        widget.controller.styles ?? MarkdownStyles.fromColors(colors);
     final doc = widget.controller.document;
 
     final children = <Widget>[];
@@ -680,43 +714,71 @@ class _RichChecklistEditorState extends State<RichChecklistEditor> {
       final ctrl = _controllers[block.id];
       final fn = _focusNodes[block.id];
       if (ctrl == null || fn == null) continue;
-      widget.onTextTarget?.call(RichEditorTextTarget.single(
-        focusNode: fn,
-        blockIndex: blockIdx,
-        blockId: block.id,
-      ));
+      widget.onTextTarget?.call(
+        RichEditorTextTarget.single(
+          focusNode: fn,
+          blockIndex: blockIdx,
+          blockId: block.id,
+        ),
+      );
 
       final isChecked = block.isChecked;
 
       children.add(
-        Padding(
+        Container(
           key: ValueKey(block.id),
-          padding: EdgeInsets.only(left: block.indent * 24.0, top: 2, bottom: 2),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: colors.divider)),
+          ),
+          padding: const EdgeInsets.symmetric(vertical: 2),
           child: Focus(
             onKeyEvent: (node, event) {
-              final result = widget.onKeyEvent?.call(node, event) ?? KeyEventResult.ignored;
+              if (!fn.hasFocus) return KeyEventResult.ignored;
+              final result =
+                  widget.onKeyEvent?.call(node, event) ??
+                  KeyEventResult.ignored;
               if (result != KeyEventResult.ignored) return result;
               if (event is KeyDownEvent || event is KeyRepeatEvent) {
                 final liveId = ctrl.block.id;
-                final liveIndex = widget.controller.document.blocks.indexWhere((b) => b.id == liveId);
+                final liveIndex = widget.controller.document.blocks.indexWhere(
+                  (b) => b.id == liveId,
+                );
                 if (liveIndex < 0) return KeyEventResult.ignored;
                 final liveBlock = widget.controller.document.blocks[liveIndex];
-                if (liveBlock is! ChecklistItemBlock) return KeyEventResult.ignored;
+                if (liveBlock is! ChecklistItemBlock) {
+                  return KeyEventResult.ignored;
+                }
                 if ((event.logicalKey == LogicalKeyboardKey.enter ||
                     event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
-                  return _handleEnter(liveIndex, liveBlock, ctrl, sourceId: liveId);
+                  return _handleEnter(
+                    liveIndex,
+                    liveBlock,
+                    ctrl,
+                    sourceId: liveId,
+                  );
                 } else if (event.logicalKey == LogicalKeyboardKey.delete) {
                   return _handleDelete(liveIndex, liveBlock, ctrl);
                 } else if (event.logicalKey == LogicalKeyboardKey.backspace) {
-                  return _handleBackspace(liveIndex, widget.blockIndices.indexOf(liveIndex), liveBlock, ctrl);
+                  return _handleBackspace(
+                    liveIndex,
+                    widget.blockIndices.indexOf(liveIndex),
+                    liveBlock,
+                    ctrl,
+                  );
                 } else if (!HardwareKeyboard.instance.isShiftPressed &&
                     !HardwareKeyboard.instance.isControlPressed &&
                     !HardwareKeyboard.instance.isMetaPressed &&
                     !HardwareKeyboard.instance.isAltPressed) {
                   if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-                    return _moveVertically(widget.blockIndices.indexOf(liveIndex), up: true);
+                    return _moveVertically(
+                      widget.blockIndices.indexOf(liveIndex),
+                      up: true,
+                    );
                   } else if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-                    return _moveVertically(widget.blockIndices.indexOf(liveIndex), up: false);
+                    return _moveVertically(
+                      widget.blockIndices.indexOf(liveIndex),
+                      up: false,
+                    );
                   }
                 }
               }
@@ -724,127 +786,184 @@ class _RichChecklistEditorState extends State<RichChecklistEditor> {
             },
             child: CallbackShortcuts(
               bindings: {
-                const SingleActivator(LogicalKeyboardKey.keyB, control: true): widget.controller.toggleBold,
-                const SingleActivator(LogicalKeyboardKey.keyB, meta: true): widget.controller.toggleBold,
-                const SingleActivator(LogicalKeyboardKey.keyI, control: true): widget.controller.toggleItalic,
-                const SingleActivator(LogicalKeyboardKey.keyI, meta: true): widget.controller.toggleItalic,
-                const SingleActivator(LogicalKeyboardKey.keyX, control: true, shift: true): widget.controller.toggleStrike,
-                const SingleActivator(LogicalKeyboardKey.keyX, meta: true, shift: true): widget.controller.toggleStrike,
-                const SingleActivator(LogicalKeyboardKey.keyH, control: true, shift: true): widget.controller.toggleHighlight,
-                const SingleActivator(LogicalKeyboardKey.keyH, meta: true, shift: true): widget.controller.toggleHighlight,
-                const SingleActivator(LogicalKeyboardKey.keyC, control: true, shift: true): widget.controller.toggleChecklist,
-                const SingleActivator(LogicalKeyboardKey.keyC, meta: true, shift: true): widget.controller.toggleChecklist,
-                const SingleActivator(LogicalKeyboardKey.keyZ, control: true): widget.controller.undo,
-                const SingleActivator(LogicalKeyboardKey.keyZ, meta: true): widget.controller.undo,
-                const SingleActivator(LogicalKeyboardKey.keyZ, control: true, shift: true): widget.controller.redo,
-                const SingleActivator(LogicalKeyboardKey.keyZ, meta: true, shift: true): widget.controller.redo,
-                const SingleActivator(LogicalKeyboardKey.keyY, control: true): widget.controller.redo,
-                const SingleActivator(LogicalKeyboardKey.keyY, meta: true): widget.controller.redo,
+                const SingleActivator(LogicalKeyboardKey.keyB, control: true):
+                    widget.controller.toggleBold,
+                const SingleActivator(LogicalKeyboardKey.keyB, meta: true):
+                    widget.controller.toggleBold,
+                const SingleActivator(LogicalKeyboardKey.keyI, control: true):
+                    widget.controller.toggleItalic,
+                const SingleActivator(LogicalKeyboardKey.keyI, meta: true):
+                    widget.controller.toggleItalic,
+                const SingleActivator(
+                  LogicalKeyboardKey.keyX,
+                  control: true,
+                  shift: true,
+                ): widget.controller.toggleStrike,
+                const SingleActivator(
+                  LogicalKeyboardKey.keyX,
+                  meta: true,
+                  shift: true,
+                ): widget.controller.toggleStrike,
+                const SingleActivator(
+                  LogicalKeyboardKey.keyH,
+                  control: true,
+                  shift: true,
+                ): widget.controller.toggleHighlight,
+                const SingleActivator(
+                  LogicalKeyboardKey.keyH,
+                  meta: true,
+                  shift: true,
+                ): widget.controller.toggleHighlight,
+                const SingleActivator(
+                  LogicalKeyboardKey.keyC,
+                  control: true,
+                  shift: true,
+                ): widget.controller.toggleChecklist,
+                const SingleActivator(
+                  LogicalKeyboardKey.keyC,
+                  meta: true,
+                  shift: true,
+                ): widget.controller.toggleChecklist,
+                const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
+                    widget.controller.undo,
+                const SingleActivator(LogicalKeyboardKey.keyZ, meta: true):
+                    widget.controller.undo,
+                const SingleActivator(
+                  LogicalKeyboardKey.keyZ,
+                  control: true,
+                  shift: true,
+                ): widget.controller.redo,
+                const SingleActivator(
+                  LogicalKeyboardKey.keyZ,
+                  meta: true,
+                  shift: true,
+                ): widget.controller.redo,
+                const SingleActivator(LogicalKeyboardKey.keyY, control: true):
+                    widget.controller.redo,
+                const SingleActivator(LogicalKeyboardKey.keyY, meta: true):
+                    widget.controller.redo,
                 if (widget.onPaste != null) ...{
-                  const SingleActivator(LogicalKeyboardKey.keyV, control: true): widget.onPaste!,
-                  const SingleActivator(LogicalKeyboardKey.keyV, meta: true): widget.onPaste!,
+                  const SingleActivator(LogicalKeyboardKey.keyV, control: true):
+                      widget.onPaste!,
+                  const SingleActivator(LogicalKeyboardKey.keyV, meta: true):
+                      widget.onPaste!,
                 },
               },
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Dedicated Checkbox Icon Button (Physical isolation from text)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2.5, right: 8.0),
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: widget.readOnly ? null : () => _toggleChecked(blockIdx),
-                      child: MouseRegion(
-                        cursor: widget.readOnly ? SystemMouseCursors.basic : SystemMouseCursors.click,
-                        child: Icon(
-                          isChecked
-                              ? PhosphorIconsRegular.checkSquare
-                              : PhosphorIconsRegular.square,
-                          size: 20,
-                          color: isChecked ? colors.textTertiary : colors.accent,
-                        ),
+              child: LayoutBuilder(
+                builder: (context, constraints) => Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: math.min(
+                        block.indent * 24,
+                        constraints.maxWidth / 3,
                       ),
                     ),
-                  ),
-
-                  // Dedicated Task Text Field
-                  Expanded(
-                    child: TextField(
-                      key: ctrl.fieldKey,
-                      inputFormatters: [replaceRichDocumentSelection(widget.controller)],
-                      controller: ctrl,
-                      focusNode: fn,
-                      readOnly: widget.readOnly,
-                      maxLines: null,
-                      keyboardType: TextInputType.multiline,
-                      cursorColor: colors.accent,
-                      contextMenuBuilder: (context, editableTextState) {
-                        final rawButtonItems = editableTextState.contextMenuButtonItems;
-                        final buttonItems = rawButtonItems.map((item) {
-                          if (item.type == ContextMenuButtonType.paste && widget.onPaste != null) {
-                            return ContextMenuButtonItem(
-                              type: ContextMenuButtonType.paste,
-                              label: item.label,
-                              onPressed: () {
-                                ContextMenuController.removeAny();
-                                widget.onPaste!();
-                              },
-                            );
-                          }
-                          return item;
-                        }).toList();
-                        if (!widget.readOnly) {
-                          buttonItems.add(
-                            ContextMenuButtonItem(
-                              label: 'Due date',
-                              onPressed: () {
-                                ContextMenuController.removeAny();
-                                _editDate(block.id);
-                              },
-                            ),
-                          );
-                        }
-                        return AdaptiveTextSelectionToolbar.buttonItems(
-                          anchors: editableTextState.contextMenuAnchors,
-                          buttonItems: buttonItems,
-                        );
-                      },
-                      style: isChecked
-                          ? styles.taskTextCompleted.copyWith(
-                              decoration: TextDecoration.lineThrough,
-                              color: colors.textSecondary,
-                              height: 1.6,
-                            )
-                          : styles.body.copyWith(
-                              color: colors.textPrimary,
-                              height: 1.6,
-                            ),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        contentPadding: EdgeInsets.zero,
-                        border: InputBorder.none,
-                        hintText: widget.blockIndices.length == 1 && block.plainText.isEmpty ? 'To-do' : null,
-                        hintStyle: styles.body.copyWith(
-                          color: colors.textTertiary,
-                          height: 1.6,
-                        ),
-                      ),
-                      onTap: () {
-                        widget.onActiveTargetChanged?.call(ctrl, fn);
-                      },
-                    ),
-                  ),
-                  if (!widget.readOnly || block.taskMetadata?.due != null)
-                    IconButton(
+                    TaskCheckbox(
+                      completed: isChecked,
+                      title: block.plainText,
                       onPressed: widget.readOnly
                           ? null
-                          : () => _editDate(block.id),
-                      icon: const Icon(Icons.event_outlined, size: 18),
-                      tooltip: block.taskMetadata?.due == null
-                          ? 'Add due date'
-                          : 'Due ${block.taskMetadata!.due}',
+                          : () => _toggleChecked(blockIdx),
                     ),
-                ],
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            TextField(
+                              key: ctrl.fieldKey,
+                              inputFormatters: [
+                                replaceRichDocumentSelection(widget.controller),
+                              ],
+                              controller: ctrl,
+                              focusNode: fn,
+                              readOnly: widget.readOnly,
+                              maxLines: null,
+                              keyboardType: TextInputType.multiline,
+                              cursorColor: colors.accent,
+                              contextMenuBuilder: (context, editableTextState) {
+                                final rawButtonItems =
+                                    editableTextState.contextMenuButtonItems;
+                                final buttonItems = rawButtonItems.map((item) {
+                                  if (item.type ==
+                                          ContextMenuButtonType.paste &&
+                                      widget.onPaste != null) {
+                                    return ContextMenuButtonItem(
+                                      type: ContextMenuButtonType.paste,
+                                      label: item.label,
+                                      onPressed: () {
+                                        ContextMenuController.removeAny();
+                                        widget.onPaste!();
+                                      },
+                                    );
+                                  }
+                                  return item;
+                                }).toList();
+                                if (!widget.readOnly) {
+                                  buttonItems.add(
+                                    ContextMenuButtonItem(
+                                      label: 'Due date',
+                                      onPressed: () {
+                                        ContextMenuController.removeAny();
+                                        _editDate(block.id);
+                                      },
+                                    ),
+                                  );
+                                }
+                                return AdaptiveTextSelectionToolbar.buttonItems(
+                                  anchors: editableTextState.contextMenuAnchors,
+                                  buttonItems: buttonItems,
+                                );
+                              },
+                              style: taskTitleStyle(
+                                context,
+                                completed: isChecked,
+                                fontSize: styles.body.fontSize,
+                              ),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                contentPadding: EdgeInsets.zero,
+                                border: InputBorder.none,
+                                hintText:
+                                    widget.blockIndices.length == 1 &&
+                                        block.plainText.isEmpty
+                                    ? 'To-do'
+                                    : null,
+                                hintStyle: taskTitleStyle(
+                                  context,
+                                  completed: false,
+                                  fontSize: styles.body.fontSize,
+                                ).copyWith(color: colors.textTertiary),
+                              ),
+                              onTap: () {
+                                widget.onActiveTargetChanged?.call(ctrl, fn);
+                              },
+                            ),
+                            TaskDescription(block.taskMetadata?.description),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (!widget.readOnly)
+                      TaskRowAction(
+                        icon: PhosphorIconsRegular.pencilSimple,
+                        tooltip: block.taskMetadata?.description == null
+                            ? 'Add description'
+                            : 'Edit description',
+                        onPressed: () => _editDescription(block),
+                      ),
+                    if (!widget.readOnly || block.taskMetadata?.due != null)
+                      TaskScheduleButton(
+                        due: block.taskMetadata?.due,
+                        onPressed: widget.readOnly
+                            ? null
+                            : () => _editDate(block.id),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -940,12 +1059,10 @@ class _ChecklistItemTextController extends TextEditingController {
   String? consumedNativePrefix;
   _ChecklistItemTextController({
     required this.block,
-    required this.contextGetter,
     required this.stylesGetter,
   }) : super(text: block.plainText);
 
   ChecklistItemBlock block;
-  final BuildContext Function() contextGetter;
   final MarkdownStyles? Function() stylesGetter;
 
   void markNeedsRebuild() {
@@ -960,16 +1077,11 @@ class _ChecklistItemTextController extends TextEditingController {
   }) {
     final colors = context.appColors;
     final styles = stylesGetter() ?? MarkdownStyles.fromColors(colors);
-    final baseStyle = block.isChecked
-        ? styles.taskTextCompleted.copyWith(
-            decoration: TextDecoration.lineThrough,
-            color: colors.textSecondary,
-            height: 1.6,
-          )
-        : styles.body.copyWith(
-            color: colors.textPrimary,
-            height: 1.6,
-          );
+    final baseStyle = taskTitleStyle(
+      context,
+      completed: block.isChecked,
+      fontSize: styles.body.fontSize,
+    );
 
     return TextSpan(
       style: style,

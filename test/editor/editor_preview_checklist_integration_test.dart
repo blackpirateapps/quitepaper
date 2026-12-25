@@ -80,16 +80,16 @@ void main() {
       await tester.pumpAndSettle();
 
       // In preview mode: one unchecked, one checked
-      expect(find.byIcon(PhosphorIconsRegular.square), findsOneWidget);
-      expect(find.byIcon(PhosphorIconsFill.checkSquare), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsOneWidget);
 
       // Tap the unchecked item
-      await tester.tap(find.byIcon(PhosphorIconsRegular.square));
+      await tester.tap(find.byIcon(PhosphorIconsRegular.circle));
       await tester.pumpAndSettle();
 
       // Both should now be checked
-      expect(find.byIcon(PhosphorIconsRegular.square), findsNothing);
-      expect(find.byIcon(PhosphorIconsFill.checkSquare), findsNWidgets(2));
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsNothing);
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsNWidgets(2));
 
       // Switch back to edit mode to verify markdown text in the editor
       final editToggleBtn = find.byTooltip('Edit note');
@@ -122,14 +122,14 @@ void main() {
       await tester.pumpWidget(createEditorApp(note, initialPreviewMode: true));
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(PhosphorIconsRegular.square), findsOneWidget);
-      expect(find.byIcon(PhosphorIconsFill.checkSquare), findsNothing);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsNothing);
 
       // Tap to check
-      await tester.tap(find.byIcon(PhosphorIconsRegular.square));
+      await tester.tap(find.byIcon(PhosphorIconsRegular.circle));
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(PhosphorIconsFill.checkSquare), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsOneWidget);
 
       // Tap Undo in app bar
       final undoBtn = find.byTooltip('Undo');
@@ -138,8 +138,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // Should be reverted back to unchecked
-        expect(find.byIcon(PhosphorIconsRegular.square), findsOneWidget);
-        expect(find.byIcon(PhosphorIconsFill.checkSquare), findsNothing);
+        expect(find.byIcon(PhosphorIconsRegular.circle), findsOneWidget);
+        expect(find.byIcon(PhosphorIconsFill.checkCircle), findsNothing);
       }
 
       await finishTest(tester);
@@ -163,16 +163,16 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(PhosphorIconsRegular.square), findsOneWidget);
-      expect(find.byIcon(PhosphorIconsFill.checkSquare), findsNothing);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsNothing);
 
       // Tap the checkbox
-      await tester.tap(find.byIcon(PhosphorIconsRegular.square));
+      await tester.tap(find.byIcon(PhosphorIconsRegular.circle));
       await tester.pumpAndSettle();
 
       // Should still be unchecked
-      expect(find.byIcon(PhosphorIconsRegular.square), findsOneWidget);
-      expect(find.byIcon(PhosphorIconsFill.checkSquare), findsNothing);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsNothing);
 
       await finishTest(tester);
     });

@@ -139,6 +139,17 @@ class TaskService {
     (content, task) => TaskDocument.rename(content, task, text),
   );
 
+  Future<TaskCommit> edit(TaskItem item, String text, String? description) =>
+      _editContent(item, (content, task) {
+        final updated = text == task.text.split('\n').first
+            ? content
+            : TaskDocument.rename(content, task, text);
+        final live = updated == content
+            ? task
+            : TaskDocument.extract(updated)[task.ordinal];
+        return TaskDocument.setDescription(updated, live, description);
+      });
+
   Future<TaskCommit> delete(TaskItem item) =>
       _editContent(item, TaskDocument.delete, requireVersion: true);
 
@@ -197,12 +208,20 @@ class TaskService {
     required String text,
     required String captureId,
     TaskDate? due,
+    String? description,
     String? noteId,
     bool todayJournal = false,
     DateTime? today,
   }) => _serial(() async {
     // Validate before destination creation. Retry always reuses captureId.
-    TaskDocument.append('', text, captureId, due);
+    String append(String content) => TaskDocument.append(
+      content,
+      text,
+      captureId,
+      due,
+      description: description,
+    );
+    append('');
     final namespace = await inboxNamespace();
     _checkSession();
     final inboxId = const Uuid().v5(
@@ -242,12 +261,7 @@ class TaskService {
     }
 
     if (id != null && TaskEditorBridge.forNote(id) != null) {
-      return makeCommit(
-        await _write(
-          id,
-          (note) => TaskDocument.append(note.content, text, captureId, due),
-        ),
-      );
+      return makeCommit(await _write(id, (note) => append(note.content)));
     }
     return database.transaction(() async {
       Note? note;
@@ -279,7 +293,7 @@ class TaskService {
         );
       }
       final updated = note.copyWith(
-        content: TaskDocument.append(note.content, text, captureId, due),
+        content: append(note.content),
         updatedAt: DateTime.now(),
       );
       _checkSession();

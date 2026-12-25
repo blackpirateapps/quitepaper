@@ -8,6 +8,7 @@ import 'package:quitepaper/features/editor/domain/rich_block.dart';
 import 'package:quitepaper/features/editor/presentation/widgets/rich_checklist_editor.dart';
 import 'package:quitepaper/features/editor/presentation/widgets/rich_editor_surface.dart';
 import 'package:quitepaper/features/tags/domain/phosphor_icons.dart';
+import 'package:quitepaper/features/tasks/domain/task_document.dart';
 
 void main() {
   group('Visual Editor — Dedicated Checklist Widget Integration Tests', () {
@@ -35,6 +36,34 @@ void main() {
         ),
       );
     }
+
+    testWidgets('completed Visual tasks edit optional details beside scheduling', (tester) async {
+      final source = '- [x] Finished${TaskMetadata(id: '03fe77cf-8000-4d05-ba80-d365fd69b17c', due: TaskDate.tryParse('2026-12-26')).comment}';
+      controller.setMarkdown(source);
+      await tester.pumpWidget(buildTestApp());
+      await tester.pumpAndSettle();
+      final title = find.widgetWithText(TextField, 'Finished');
+      final before = tester.getSize(find.byType(RichChecklistEditor)).height;
+      await tester.tap(find.byTooltip('Add description'));
+      await tester.pumpAndSettle();
+      const details = 'First detail\nSecond detail';
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Description (optional)'), details,
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final description = find.text(details);
+      expect(description, findsOneWidget);
+      expect(tester.getTopLeft(description).dx, tester.getTopLeft(title).dx);
+      expect(tester.widget<Text>(description).style!.decoration, TextDecoration.none);
+      expect(tester.widget<TextField>(title).style!.decoration, TextDecoration.lineThrough);
+      expect(tester.getSize(find.byType(RichChecklistEditor)).height, greaterThan(before));
+      final task = TaskDocument.extract(controller.toMarkdown()).single;
+      expect(task.description, details);
+      expect(task.completed, isTrue);
+      expect(task.metadata!.due.toString(), '2026-12-26');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets('CL-02 editing and splitting nested tasks retains indentation', (tester) async {
       controller.setMarkdown('- [ ] Parent\n  - [x] Child\n- [ ] Sibling');
@@ -221,7 +250,7 @@ void main() {
       expect(find.byType(RichChecklistEditor), findsOneWidget);
 
       // Verify the visual checkbox icon appears
-      expect(find.byIcon(PhosphorIconsRegular.square), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsOneWidget);
 
       // Verify TextField has pure text without \uFFFC hacks
       final editableText = tester.widget<EditableText>(find.byType(EditableText));
@@ -257,7 +286,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Checkbox is in a separate widget on the left
-      final iconFinder = find.byIcon(PhosphorIconsRegular.square);
+      final iconFinder = find.byIcon(PhosphorIconsRegular.circle);
       final textFieldFinder = find.byType(TextField);
 
       expect(iconFinder, findsOneWidget);
@@ -275,7 +304,7 @@ void main() {
       await tester.pumpWidget(buildTestApp());
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(PhosphorIconsRegular.square), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsOneWidget);
 
       // Focus the checklist TextField
       final checklistTextField = find.descendant(
@@ -297,7 +326,7 @@ void main() {
       expect(controller.document.blocks[2].plainText, '');
 
       // Two checkbox icons appear
-      expect(find.byIcon(PhosphorIconsRegular.square), findsNWidgets(2));
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsNWidgets(2));
 
       // Now type on the second line: "Fresh milk"
       final secondItemTextField = find.descendant(
@@ -308,7 +337,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Both checkboxes still persist (checkbox does NOT disappear)
-      expect(find.byIcon(PhosphorIconsRegular.square), findsNWidgets(2));
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsNWidgets(2));
       expect(controller.document.blocks[2], isA<ChecklistItemBlock>());
       expect(controller.document.blocks[2].plainText, 'Fresh milk');
       expect(controller.toMarkdown(), 'Existing note text\n- [ ] Buy groceries\n- [ ] Fresh milk');
@@ -341,7 +370,7 @@ void main() {
       expect(controller.document.blocks[1].plainText, '');
 
       // Line 2 has a checkbox
-      expect(find.byIcon(PhosphorIconsRegular.square), findsNWidgets(2));
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsNWidgets(2));
 
       // Cursor is focused in the second item at offset 0 (which is after the checkbox widget)
       final textFields = tester.widgetList<EditableText>(find.byType(EditableText)).toList();
@@ -376,7 +405,7 @@ void main() {
       expect(controller.document.blocks[1].plainText, '');
 
       // Only 1 checkbox remains
-      expect(find.byIcon(PhosphorIconsRegular.square), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsOneWidget);
     });
 
     testWidgets('7. Pressing Backspace at offset 0 of empty checklist item removes it', (tester) async {
@@ -402,7 +431,7 @@ void main() {
       expect(controller.document.blocks.length, 1);
       expect(controller.document.blocks[0], isA<ChecklistItemBlock>());
       expect(controller.document.blocks[0].plainText, 'Task 1');
-      expect(find.byIcon(PhosphorIconsRegular.square), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsOneWidget);
     });
 
     testWidgets('8. Tapping checkbox toggles checked/completed state', (tester) async {
@@ -411,24 +440,24 @@ void main() {
       await tester.pumpAndSettle();
 
       expect((controller.document.blocks[0] as ChecklistItemBlock).isChecked, false);
-      expect(find.byIcon(PhosphorIconsRegular.square), findsOneWidget);
-      expect(find.byIcon(PhosphorIconsRegular.checkSquare), findsNothing);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsNothing);
 
       // Tap the checkbox icon
-      await tester.tap(find.byIcon(PhosphorIconsRegular.square));
+      await tester.tap(find.byIcon(PhosphorIconsRegular.circle));
       await tester.pumpAndSettle();
 
       // Now checked
       expect((controller.document.blocks[0] as ChecklistItemBlock).isChecked, true);
-      expect(find.byIcon(PhosphorIconsRegular.checkSquare), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsOneWidget);
       expect(controller.toMarkdown(), '- [x] First task');
 
       // Tap again to uncheck
-      await tester.tap(find.byIcon(PhosphorIconsRegular.checkSquare));
+      await tester.tap(find.byIcon(PhosphorIconsFill.checkCircle));
       await tester.pumpAndSettle();
 
       expect((controller.document.blocks[0] as ChecklistItemBlock).isChecked, false);
-      expect(find.byIcon(PhosphorIconsRegular.square), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsOneWidget);
       expect(controller.toMarkdown(), '- [ ] First task');
     });
 

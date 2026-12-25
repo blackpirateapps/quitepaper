@@ -255,7 +255,7 @@ class QuietTaskBlockSyntax extends md.BlockSyntax {
 
   @override
   RegExp get pattern => RegExp(
-    r'^([ \t]*(?:>[ \t]*)*(?:[-*+]|\d+[.)])[ \t]+)\[([ xX])\][ \t]*(.*)$',
+    r'^([ \t]*(?:>[ \t]*)*(?:[-*+]|\d+[.)])[ \t]+)\[([ xX])\]([ \t]*.*)$',
   );
 
   @override
@@ -287,7 +287,7 @@ class QuietTaskElementToNodeConverter implements ElementToNodeConverter {
       indent: int.parse(element.attributes['indent']!),
       isComplete: element.attributes['checked'] == 'true',
       text: parseInlineMarkdown(
-        task.text,
+        task.text.trimLeft(),
         inlineMarkdownSyntaxes: [
         QuietMathInlineSyntax(), ...defaultSuperEditorInlineSyntaxes,
       ]),

@@ -46,6 +46,44 @@ void main() {
   }
 
   testWidgets(
+    'Super Editor description action preserves date and supports native Undo',
+    (tester) async {
+      final controller = QuietSuperEditorController();
+      final metadata = TaskMetadata(
+        id: '03fe77cf-8000-4d05-ba80-d365fd69b17c',
+        due: TaskDate.tryParse('2026-12-26'),
+        description: 'Original details',
+      );
+      await show(tester, controller, '- [x] Completed${metadata.comment}');
+      expect(find.text('Original details'), findsOneWidget);
+      expect(find.byTooltip('Due 2026-12-26'), findsOneWidget);
+      await tester.tap(find.byTooltip('Edit description'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Description (optional)'),
+        '',
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Original details'), findsNothing);
+      expect(
+        TaskDocument.extract(markdown(controller)).single.metadata,
+        metadata.withDescription(null),
+      );
+      controller.undo();
+      await tester.pumpAndSettle();
+      expect(find.text('Original details'), findsOneWidget);
+      expect(
+        TaskDocument.extract(markdown(controller)).single.metadata,
+        metadata,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
     'Super Editor rename changes text and retains metadata, indent and native Undo',
     (tester) async {
       final controller = QuietSuperEditorController();

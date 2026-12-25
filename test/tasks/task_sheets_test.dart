@@ -71,7 +71,7 @@ void main() {
     },
   );
 
-  testWidgets('rename failure retains draft and allows retry above keyboard', (
+  testWidgets('edit failure retains draft and allows retry above keyboard', (
     tester,
   ) async {
     phone(tester);
@@ -89,10 +89,12 @@ void main() {
         Builder(
           builder: (context) => TextButton(
             onPressed: () async {
-              result = await showTaskRename(
+              result = await showTaskEdit(
                 context,
                 text: 'Original',
-                onSave: (text) async {
+                description: 'Original description',
+                onSave: (text, description) async {
+                  expect(description, 'Description draft');
                   attempts++;
                   if (attempts == 1) {
                     throw const StaleTask('Could not save. Try again.');
@@ -108,12 +110,13 @@ void main() {
     );
     await tester.tap(find.text('Rename'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Retained draft');
+    await tester.enterText(find.byType(TextField).first, 'Retained draft');
+    await tester.enterText(find.byType(TextField).last, 'Description draft');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(find.text('Could not save. Try again.'), findsOneWidget);
     expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      tester.widget<TextField>(find.byType(TextField).first).controller!.text,
       'Retained draft',
     );
     expect(result, isNull);

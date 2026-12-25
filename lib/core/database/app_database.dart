@@ -100,7 +100,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.memory() : super(conn.openInMemoryConnection());
 
   @override
-  int get schemaVersion => 26;
+  int get schemaVersion => 27;
 
   Future<void> _createEmailImportTables() async {
     await customStatement(
@@ -440,6 +440,20 @@ class AppDatabase extends _$AppDatabase {
         await _createTableSafely(m, quickCaptureDraftsTable);
       }
       if (from < 26) await createTaskIndex();
+      if (from < 27) {
+        final columns = await customSelect('PRAGMA table_info(task_index)').get();
+        if (!columns.any((row) => row.read<String>('name') == 'description')) {
+          await customStatement('ALTER TABLE task_index ADD COLUMN description TEXT');
+          // Canonical content may have synced from a newer client already.
+          await customStatement('''
+            INSERT INTO task_dirty(note_id)
+            SELECT id FROM notes
+            WHERE (instr(content, '<!-- qp-task:v1 ') > 0 AND instr(content, ' desc=') > 0)
+               OR (instr(content, '"checklist_item"') > 0 AND instr(content, '"description"') > 0)
+            ON CONFLICT(note_id) DO NOTHING
+          ''');
+        }
+      }
     },
     beforeOpen: (details) async {
       await _repairLegacyTaskQueueTriggers();

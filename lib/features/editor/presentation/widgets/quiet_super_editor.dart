@@ -526,6 +526,7 @@ class _QuietSuperEditorState extends ConsumerState<QuietSuperEditor> {
             QuietTaskComponentBuilder(
               _editor,
               smartTaskController: _smartTaskController,
+              readOnly: widget.readOnly,
             ),
             QuietImageComponentBuilder(noteId: widget.noteId),
             QuietAttachmentComponentBuilder(

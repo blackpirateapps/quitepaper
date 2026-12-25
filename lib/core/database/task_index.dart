@@ -5,7 +5,7 @@ const _taskSchema = [
     note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
     ordinal INTEGER NOT NULL, task_id TEXT, version TEXT NOT NULL,
     text TEXT NOT NULL, heading TEXT, note_title TEXT NOT NULL, completed INTEGER NOT NULL,
-    due TEXT, search_text TEXT NOT NULL,
+    due TEXT, search_text TEXT NOT NULL, description TEXT,
     PRIMARY KEY(note_id,ordinal))''',
   'CREATE INDEX IF NOT EXISTS task_status_date ON task_index(completed,due,note_id,ordinal)',
   'CREATE TABLE IF NOT EXISTS task_index_failures (note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE)',
@@ -60,7 +60,7 @@ extension TaskIndexDatabase on AppDatabase {
       final derivedTitle = Note.deriveTitle(content);
       for (final task in tasks) {
         await customStatement(
-          'INSERT INTO task_index(note_id,ordinal,task_id,version,text,heading,completed,due,search_text,note_title) VALUES(?,?,?,?,?,?,?,?,?,?)',
+          'INSERT INTO task_index(note_id,ordinal,task_id,version,text,heading,completed,due,search_text,note_title,description) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
           [
             id,
             task.ordinal,
@@ -70,8 +70,11 @@ extension TaskIndexDatabase on AppDatabase {
             task.heading,
             task.completed ? 1 : 0,
             task.metadata?.due?.toString(),
-            SearchTokenizer.tokenize(task.text).join(' '),
+            SearchTokenizer.tokenize(
+              '${task.text} ${task.description ?? ''}',
+            ).join(' '),
             derivedTitle,
+            task.description,
           ],
         );
       }

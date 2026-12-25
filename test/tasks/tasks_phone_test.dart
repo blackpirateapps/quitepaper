@@ -13,6 +13,7 @@ import 'package:quitepaper/features/tasks/domain/task_document.dart';
 import 'package:quitepaper/features/tasks/domain/task_item.dart';
 import 'package:quitepaper/features/tasks/presentation/task_date_picker.dart';
 import 'package:quitepaper/features/tasks/presentation/tasks_view.dart';
+import 'package:quitepaper/features/tasks/presentation/task_row_parts.dart';
 
 final _now = DateTime(2026, 11, 25);
 
@@ -82,21 +83,21 @@ void main() {
         expect(find.text('Bag package'), findsOneWidget);
         expect(find.text('Name the app'), findsOneWidget);
         expect(find.text('Add due date'), findsNothing);
-        for (final checkbox in tester.widgetList<Checkbox>(
-          find.byType(Checkbox),
+        for (final checkbox in tester.widgetList<TaskCheckbox>(
+          find.byType(TaskCheckbox),
         )) {
-          expect(checkbox.shape, isA<CircleBorder>());
+          expect(checkbox.completed, isFalse);
         }
         await tester.tap(find.text('Shirts 3x'));
         await tester.pumpAndSettle();
         expect(find.text('Add due date'), findsOneWidget);
-        expect(find.text('Rename'), findsOneWidget);
+        expect(find.text('Edit task'), findsOneWidget);
         await tester.tap(find.text('Pants 1x'));
         await tester.pumpAndSettle();
-        expect(find.text('Rename'), findsOneWidget);
+        expect(find.text('Edit task'), findsOneWidget);
         await tester.tap(find.text('Pants 1x'));
         await tester.pumpAndSettle();
-        expect(find.text('Rename'), findsNothing);
+        expect(find.text('Edit task'), findsNothing);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
@@ -234,7 +235,7 @@ void main() {
         '2026-11-26',
       );
       expect(find.text('Upcoming'), findsOneWidget);
-      await tester.tap(find.byType(Checkbox).first);
+      await tester.tap(find.byType(TaskCheckbox).first);
       await tester.pumpAndSettle();
       expect(find.text('Open 1'), findsOneWidget);
       expect(find.text('Completed 1'), findsOneWidget);

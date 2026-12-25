@@ -53,7 +53,7 @@ void main() {
         tester,
         TaskService(db, repo, inboxNamespace: () => namespace.future),
       );
-      await tester.enterText(find.byType(TextField), 'Unicode বাংলা 😀');
+      await tester.enterText(find.byType(TextField).first, 'Unicode বাংলা 😀');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
       expect(find.text('Saving…'), findsOneWidget);
@@ -74,24 +74,33 @@ void main() {
         tester,
         TaskService(db, repo, inboxNamespace: () async => 'synthetic'),
       );
-      await tester.enterText(find.byType(TextField), 'one\ntwo');
+      await tester.enterText(find.byType(TextField).first, 'one\ntwo');
       await tester.tap(find.text('Add task'));
       await tester.pumpAndSettle();
       expect(find.text('Enter one task on a single line.'), findsOneWidget);
       expect(await db.getAllNotesRaw(), isEmpty);
-      await tester.enterText(find.byType(TextField), 'Retained draft');
+      await tester.enterText(find.byType(TextField).first, 'Retained draft');
+      const details = 'Description draft\nSecond line';
+      await tester.enterText(find.byType(TextField).last, details);
       await db.customStatement(
         'CREATE TRIGGER reject_capture BEFORE INSERT ON task_index BEGIN SELECT RAISE(ABORT,"test"); END',
       );
       await tester.tap(find.text('Add task'));
       await tester.pumpAndSettle();
       expect(find.text('Retained draft'), findsOneWidget);
+      expect(find.text(details), findsOneWidget);
       expect(find.textContaining('Your draft is retained'), findsOneWidget);
       expect(await db.getAllNotesRaw(), isEmpty);
       await db.customStatement('DROP TRIGGER reject_capture');
       await tester.tap(find.text('Add task'));
       await tester.pumpAndSettle();
       expect(await db.getAllNotesRaw(), hasLength(1));
+      expect(
+        TaskDocument.extract(
+          (await db.getAllNotesRaw()).single.content,
+        ).single.description,
+        details,
+      );
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

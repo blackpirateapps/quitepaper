@@ -60,7 +60,7 @@ CREATE TABLE task_index (
     note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
     ordinal INTEGER NOT NULL, task_id TEXT, version TEXT NOT NULL,
     text TEXT NOT NULL, heading TEXT, note_title TEXT NOT NULL, completed INTEGER NOT NULL,
-    due TEXT, search_text TEXT NOT NULL,
+    due TEXT, search_text TEXT NOT NULL, description TEXT,
     PRIMARY KEY(note_id,ordinal));
 
 CREATE TABLE task_index_failures (note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE);
@@ -211,4 +211,4 @@ CREATE TRIGGER trg_notes_fts_delete AFTER DELETE ON notes
           DELETE FROM note_search_trigram WHERE note_id = old.id;
         END;
 
-PRAGMA user_version = 26;
+PRAGMA user_version = 27;

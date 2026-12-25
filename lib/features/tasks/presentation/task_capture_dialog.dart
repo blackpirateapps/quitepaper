@@ -8,6 +8,7 @@ import '../application/task_providers.dart';
 import '../application/task_service.dart';
 import '../domain/task_document.dart';
 import 'task_date_picker.dart';
+import 'task_edit_sheet.dart';
 
 final taskDestinationsProvider = StreamProvider.autoDispose<List<Note>>((ref) {
   final excluded = ref.watch(taskExcludedNotesProvider);
@@ -41,6 +42,7 @@ class _CaptureDialog extends ConsumerStatefulWidget {
 
 class _CaptureState extends ConsumerState<_CaptureDialog> {
   final text = TextEditingController();
+  final description = TextEditingController();
   final captureId = const Uuid().v4();
   String destination = 'inbox';
   TaskDate? due;
@@ -69,11 +71,16 @@ class _CaptureState extends ConsumerState<_CaptureDialog> {
   void dispose() {
     inputFocus.dispose();
     text.dispose();
+    description.dispose();
     super.dispose();
   }
 
   Future<void> submit() async {
-    if (busy || !text.value.composing.isCollapsed) return;
+    if (busy ||
+        !text.value.composing.isCollapsed ||
+        !description.value.composing.isCollapsed) {
+      return;
+    }
     if (text.text.trim().isEmpty ||
         text.text.contains(RegExp(r'[\r\n\u2028\u2029]'))) {
       setState(() => error = 'Enter one task on a single line.');
@@ -90,6 +97,7 @@ class _CaptureState extends ConsumerState<_CaptureDialog> {
             text: text.text,
             captureId: captureId,
             due: due,
+            description: description.text,
             noteId: destination.startsWith('note:')
                 ? destination.substring(5)
                 : null,
@@ -166,6 +174,8 @@ class _CaptureState extends ConsumerState<_CaptureDialog> {
                           },
                     child: const Text('Restore Task Inbox'),
                   ),
+                const SizedBox(height: 16),
+                TaskDescriptionField(controller: description, enabled: !busy),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
                   initialValue: destination,

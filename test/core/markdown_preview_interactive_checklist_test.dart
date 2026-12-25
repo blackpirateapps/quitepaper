@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quitepaper/app/theme/app_theme.dart';
 import 'package:quitepaper/core/markdown/markdown_preview.dart';
+import 'package:quitepaper/features/editor/domain/task_metadata.dart';
 import 'package:quitepaper/features/settings/application/settings_provider.dart';
 import 'package:quitepaper/features/tags/domain/phosphor_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -36,8 +37,38 @@ void main() {
   }
 
   group('QuietMarkdownPreview Checklist Tests', () {
+    testWidgets('shows plain multiline descriptions below completed titles', (tester) async {
+      const metadata = TaskMetadata(
+        id: '03fe77cf-8000-4d05-ba80-d365fd69b17c',
+        description: 'Plain **details**\n- [ ] literal text',
+      );
+      await tester.pumpWidget(buildPreviewTestWidget(
+        markdownData: '- [x] Finished${metadata.comment}\n- [ ] Next\n\nOutside a task${metadata.comment}',
+      ));
+      await tester.pumpAndSettle();
+      final row = find.textContaining('Plain **details**\n- [ ] literal text', findRichText: true);
+      expect(row, findsOneWidget);
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsOneWidget);
+      final span = tester.widget<RichText>(row).text as TextSpan;
+      expect(span.toPlainText(), contains('Finished'));
+      expect(span.toPlainText(), isNot(contains('qp-task')));
+      expect(
+        find.textContaining('Outside a task <!-- qp-task:v1', findRichText: true),
+        findsOneWidget,
+      );
+      TextStyle? detailStyle;
+      span.visitChildren((part) {
+        if (part is TextSpan && part.text?.contains('Plain **details**') == true) {
+          detailStyle = part.style;
+        }
+        return true;
+      });
+      expect(detailStyle?.decoration, TextDecoration.none);
+    });
+
     testWidgets(
-      'renders PhosphorIconsRegular.square for unchecked and PhosphorIconsFill.checkSquare for checked',
+      'renders PhosphorIconsRegular.circle for unchecked and PhosphorIconsFill.checkCircle for checked',
       (tester) async {
         const md = '''
 - [ ] Milk
@@ -46,8 +77,8 @@ void main() {
         await tester.pumpWidget(buildPreviewTestWidget(markdownData: md));
         await tester.pumpAndSettle();
 
-        expect(find.byIcon(PhosphorIconsRegular.square), findsOneWidget);
-        expect(find.byIcon(PhosphorIconsFill.checkSquare), findsOneWidget);
+        expect(find.byIcon(PhosphorIconsRegular.circle), findsOneWidget);
+        expect(find.byIcon(PhosphorIconsFill.checkCircle), findsOneWidget);
       },
     );
 
@@ -62,13 +93,13 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          final icon = tester.getRect(find.byIcon(PhosphorIconsRegular.square));
+          final icon = tester.getRect(find.byIcon(PhosphorIconsRegular.circle));
           final body = tester.getRect(find.byType(QuietMarkdownPreview));
           // At this 800dp viewport the page column is centered, but its short list
           // must fill that column rather than centering a content-sized row.
           expect(icon.left - body.left, lessThan(100));
           expect(
-            tester.getRect(find.byIcon(PhosphorIconsFill.checkSquare)).left,
+            tester.getRect(find.byIcon(PhosphorIconsFill.checkCircle)).left,
             icon.left,
           );
         },
@@ -89,7 +120,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final squareFinder = find.byIcon(PhosphorIconsRegular.square);
+        final squareFinder = find.byIcon(PhosphorIconsRegular.circle);
         expect(squareFinder, findsOneWidget);
 
         await tester.tap(squareFinder);
@@ -113,7 +144,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final checkedFinder = find.byIcon(PhosphorIconsFill.checkSquare);
+        final checkedFinder = find.byIcon(PhosphorIconsFill.checkCircle);
         expect(checkedFinder, findsOneWidget);
 
         await tester.tap(checkedFinder);
@@ -167,7 +198,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final squareFinder = find.byIcon(PhosphorIconsRegular.square);
+        final squareFinder = find.byIcon(PhosphorIconsRegular.circle);
         expect(squareFinder, findsOneWidget);
 
         await tester.tap(squareFinder);
@@ -187,7 +218,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final squareFinder = find.byIcon(PhosphorIconsRegular.square);
+        final squareFinder = find.byIcon(PhosphorIconsRegular.circle);
         expect(squareFinder, findsOneWidget);
 
         // Tapping should not cause errors
@@ -212,10 +243,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(PhosphorIconsRegular.square), findsOneWidget);
-      expect(find.byIcon(PhosphorIconsFill.checkSquare), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsOneWidget);
 
-      await tester.tap(find.byIcon(PhosphorIconsRegular.square));
+      await tester.tap(find.byIcon(PhosphorIconsRegular.circle));
       await tester.pumpAndSettle();
 
       expect(
@@ -262,15 +293,15 @@ void main() {
       await tester.pumpWidget(buildWidget());
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(PhosphorIconsRegular.square), findsNWidgets(3));
-      expect(find.byIcon(PhosphorIconsFill.checkSquare), findsNothing);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsNWidgets(3));
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsNothing);
 
       // Tap second item (Task B)
-      await tester.tap(find.byIcon(PhosphorIconsRegular.square).at(1));
+      await tester.tap(find.byIcon(PhosphorIconsRegular.circle).at(1));
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(PhosphorIconsRegular.square), findsNWidgets(2));
-      expect(find.byIcon(PhosphorIconsFill.checkSquare), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsNWidgets(2));
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsOneWidget);
       expect(
         currentMd,
         equals('''
@@ -281,11 +312,11 @@ void main() {
       );
 
       // Tap first item (Task A)
-      await tester.tap(find.byIcon(PhosphorIconsRegular.square).at(0));
+      await tester.tap(find.byIcon(PhosphorIconsRegular.circle).at(0));
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(PhosphorIconsRegular.square), findsOneWidget);
-      expect(find.byIcon(PhosphorIconsFill.checkSquare), findsNWidgets(2));
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsNWidgets(2));
       expect(
         currentMd,
         equals('''
@@ -296,11 +327,11 @@ void main() {
       );
 
       // Uncheck Task B (now checked)
-      await tester.tap(find.byIcon(PhosphorIconsFill.checkSquare).at(1));
+      await tester.tap(find.byIcon(PhosphorIconsFill.checkCircle).at(1));
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(PhosphorIconsRegular.square), findsNWidgets(2));
-      expect(find.byIcon(PhosphorIconsFill.checkSquare), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsNWidgets(2));
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsOneWidget);
       expect(
         currentMd,
         equals('''

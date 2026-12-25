@@ -14,7 +14,7 @@ class TaskItem {
   final String version;
   final TaskOccurrence occurrence;
   late final String normalizedSearch = SearchTokenizer.tokenize(
-    '${occurrence.text} ${note.displayTitle}',
+    '${occurrence.text} ${occurrence.description ?? ''} ${note.displayTitle}',
   ).join(' ');
   late final String titleSortKey = note.displayTitle.replaceAllMapped(
     RegExp('[A-Z]'),

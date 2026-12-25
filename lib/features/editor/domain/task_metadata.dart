@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// A calendar value, never an instant. Arithmetic uses calendar constructors.
 class TaskDate implements Comparable<TaskDate> {
   const TaskDate._(this.year, this.month, this.day);
@@ -29,11 +31,12 @@ class TaskDate implements Comparable<TaskDate> {
       '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
   @override
   int compareTo(TaskDate other) {
-    final y=year.compareTo(other.year);
-    if(y!=0) return y;
-    final m=month.compareTo(other.month);
-    return m!=0 ? m : day.compareTo(other.day);
+    final y = year.compareTo(other.year);
+    if (y != 0) return y;
+    final m = month.compareTo(other.month);
+    return m != 0 ? m : day.compareTo(other.day);
   }
+
   @override
   bool operator ==(Object other) =>
       other is TaskDate &&
@@ -46,31 +49,39 @@ class TaskDate implements Comparable<TaskDate> {
 
 /// Versioned metadata on the actual checklist item, independent of editor IDs.
 class TaskMetadata {
-  const TaskMetadata({required this.id, this.due});
+  const TaskMetadata({required this.id, this.due, this.description});
   final String id;
   final TaskDate? due;
+  final String? description;
   static final uuidPattern = RegExp(
     r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
   );
   static final _comment = RegExp(
-    r' <!-- qp-task:v1 id=([0-9a-fA-F-]+)(?: due=(\d{4}-\d{2}-\d{2}))? -->$',
+    r' <!-- qp-task:v1 id=([0-9a-fA-F-]+)(?: due=(\d{4}-\d{2}-\d{2}))?(?: desc=([A-Za-z0-9+/]+={0,2}))? -->$',
   );
+  static String? normalizeDescription(String? value) {
+    final text = value?.replaceAll(RegExp(r'\r\n?'), '\n').trim();
+    return text == null || text.isEmpty ? null : text;
+  }
 
   static TaskMetadata? fromJson(dynamic value) {
     if (value is! Map ||
         value['v'] != 1 ||
         value['id'] is! String ||
         !uuidPattern.hasMatch(value['id'] as String) ||
-        value.keys.any((k) => !['v', 'id', 'due'].contains(k))) {
+        value.keys.any((k) => !['v', 'id', 'due', 'description'].contains(k))) {
       return null;
     }
     final due = value['due'];
+    final description = value['description'];
     if (due != null && (due is! String || TaskDate.tryParse(due) == null)) {
       return null;
     }
+    if (description != null && description is! String) return null;
     return TaskMetadata(
       id: (value['id'] as String).toLowerCase(),
       due: TaskDate.tryParse(due as String?),
+      description: normalizeDescription(description as String?),
     );
   }
 
@@ -94,14 +105,27 @@ class TaskMetadata {
         open = null;
       }
     }
-    if (open != null || prefix.contains('<!--') || prefix.endsWith('\\')) {
+    final trailingSlashes = RegExp(r'\\+$').firstMatch(prefix)?.group(0);
+    if (open != null ||
+        prefix.contains('<!--') ||
+        trailingSlashes?.length.isOdd == true) {
       return (text: text, metadata: null);
+    }
+    String? description;
+    if (match[3] case final encoded?) {
+      try {
+        description = normalizeDescription(utf8.decode(base64.decode(encoded)));
+        if (description == null) return (text: text, metadata: null);
+      } on FormatException {
+        return (text: text, metadata: null);
+      }
     }
     return (
       text: prefix,
       metadata: TaskMetadata(
         id: match[1]!.toLowerCase(),
         due: TaskDate.tryParse(match[2]),
+        description: description,
       ),
     );
   }
@@ -110,12 +134,28 @@ class TaskMetadata {
     'v': 1,
     'id': id,
     if (due != null) 'due': due.toString(),
+    'description': ?description,
   };
-  String get comment =>
-      ' <!-- qp-task:v1 id=$id${due == null ? '' : ' due=$due'} -->';
+  // Base64 keeps multiline UTF-8 and arbitrary punctuation on one comment line.
+  String get comment {
+    final encoded = description == null
+        ? ''
+        : ' desc=${base64.encode(utf8.encode(description!))}';
+    return ' <!-- qp-task:v1 id=$id${due == null ? '' : ' due=$due'}$encoded -->';
+  }
+
+  TaskMetadata withDate(TaskDate? date) =>
+      TaskMetadata(id: id, due: date, description: description);
+
+  TaskMetadata withDescription(String? value) =>
+      TaskMetadata(id: id, due: due, description: normalizeDescription(value));
+
   @override
   bool operator ==(Object other) =>
-      other is TaskMetadata && id == other.id && due == other.due;
+      other is TaskMetadata &&
+      id == other.id &&
+      due == other.due &&
+      description == other.description;
   @override
-  int get hashCode => Object.hash(id, due);
+  int get hashCode => Object.hash(id, due, description);
 }

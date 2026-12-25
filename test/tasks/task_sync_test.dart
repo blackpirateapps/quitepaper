@@ -20,7 +20,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   for (final rich in [false, true]) {
     test(
-      'two encrypted offline clients merge completion and date ${rich ? 'rich' : 'Markdown'}',
+      'two encrypted offline clients merge description, completion and date ${rich ? 'rich' : 'Markdown'}',
       () async {
         driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
         FlutterSecureStorage.setMockInitialValues({});
@@ -81,6 +81,7 @@ void main() {
             text: 'Private task বাংলা',
             captureId: captureId,
             due: TaskDate.tryParse('2026-11-27'),
+            description: 'Initial details',
           );
           if (rich) {
             await ra.saveNote(
@@ -98,13 +99,19 @@ void main() {
           final na = (await ra.getNoteById(captured.note.id))!,
               nb = (await rb.getNoteById(captured.note.id))!;
           expect(nb.content, na.content);
+          expect(
+            TaskDocument.extract(nb.content).single.description,
+            'Initial details',
+          );
           expect(await b.watchTaskRows().first, hasLength(1));
           TaskItem item(n) => TaskItem(
             note: n,
             version: TaskDocument.version(n.content),
             occurrence: TaskDocument.extract(n.content).single,
           );
-          await sa.setCompleted(item(na), true);
+          const details = 'Private description\nSecond line বাংলা';
+          final edited = await sa.edit(item(na), 'Private task বাংলা', details);
+          await sa.setCompleted(item(edited.note), true);
           await sb.setDate(item(nb), TaskDate.tryParse('2026-11-28'));
           await ea.syncNow();
           await eb.syncNow();
@@ -116,9 +123,15 @@ void main() {
             expect(task.completed, isTrue);
             expect(task.metadata!.id, captureId);
             expect(task.metadata!.due.toString(), '2026-11-28');
+            expect(task.description, details);
           }
           final cloud = api.serverNotes[captured.note.id]!;
-          for (final plaintext in ['Private task', '2026-11-28', captureId]) {
+          for (final plaintext in [
+            'Private task',
+            'Private description',
+            '2026-11-28',
+            captureId,
+          ]) {
             expect(cloud.contentCiphertext, isNot(contains(plaintext)));
           }
           expect(await a.getPendingConflictsCount(), 0);

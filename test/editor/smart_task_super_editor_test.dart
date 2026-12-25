@@ -11,6 +11,7 @@ import 'package:quitepaper/features/editor/presentation/widgets/super_editor/sma
 import 'package:quitepaper/features/settings/application/typography_provider.dart';
 import 'package:quitepaper/features/settings/domain/typography_settings.dart';
 import 'package:quitepaper/features/tags/domain/phosphor_icons.dart';
+import 'package:quitepaper/features/tasks/presentation/task_row_parts.dart';
 import 'package:super_editor/super_editor.dart';
 
 class _MockTypographyNotifier extends TypographySettingsNotifier {
@@ -440,23 +441,12 @@ void main() {
         final quietTaskFinder = find.byType(QuietTaskComponent);
         expect(quietTaskFinder, findsOneWidget);
 
-        // Locate the gesture detector around the checkbox icon
-        final checkboxGesture = find
-            .descendant(
-              of: quietTaskFinder,
-              matching: find.byType(GestureDetector),
-            )
-            .first;
+        final component = tester.state(quietTaskFinder) as DocumentComponent;
+        final firstLine = component.getRectForPosition(const TextNodePosition(offset: 0));
+        final checkbox = tester.getRect(find.byIcon(PhosphorIconsRegular.circle));
+        final rowTop = tester.getTopLeft(quietTaskFinder).dy;
+        expect(checkbox.center.dy, closeTo(rowTop + firstLine.center.dy, 4));
 
-        final paddingWidget = tester.widget<Padding>(
-          find
-              .ancestor(of: checkboxGesture, matching: find.byType(Padding))
-              .first,
-        );
-
-        final insets = paddingWidget.padding as EdgeInsets;
-        // Formula: ((18.0 * 1.6) - 20.0) / 2 = (28.8 - 20) / 2 = 4.4
-        expect(insets.top, closeTo(4.4, 0.05));
       },
     );
   });
@@ -480,7 +470,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Tap checkbox for 'First task'
-        final checkboxes = find.byIcon(PhosphorIconsRegular.square);
+        final checkboxes = find.byIcon(PhosphorIconsRegular.circle);
         expect(checkboxes, findsNWidgets(3));
 
         await tester.tap(checkboxes.at(0));
@@ -512,7 +502,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Tap checked box for 'Done task 2'
-        final checkedBoxes = find.byIcon(PhosphorIconsFill.checkSquare);
+        final checkedBoxes = find.byIcon(PhosphorIconsFill.checkCircle);
         expect(checkedBoxes, findsNWidgets(2));
 
         // Tap the second checked task ('Done task 2')
@@ -595,7 +585,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Uncheck 'Done 4'
-        final checkIcons = find.byIcon(PhosphorIconsFill.checkSquare);
+        final checkIcons = find.byIcon(PhosphorIconsFill.checkCircle);
         expect(checkIcons, findsNWidgets(4));
         await tester.tap(checkIcons.at(3));
         await tester.pumpAndSettle();
@@ -639,7 +629,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Tap the unchecked box to complete it
-        final uncheckedBox = find.byIcon(PhosphorIconsRegular.square);
+        final uncheckedBox = find.byIcon(PhosphorIconsRegular.circle);
         expect(uncheckedBox, findsOneWidget);
         await tester.tap(uncheckedBox);
         await tester.pumpAndSettle();
@@ -684,7 +674,7 @@ void main() {
       final selection = controller.composer!.selection;
       expect(selection, isNotNull);
       expect(tester.testTextInput.hasAnyClients, isTrue);
-      await tester.tap(find.byIcon(PhosphorIconsRegular.square).first);
+      await tester.tap(find.byIcon(PhosphorIconsRegular.circle).first);
       await tester.pumpAndSettle();
       expect(controller.composer!.selection, selection);
       expect(focus.hasFocus, isTrue);
@@ -711,7 +701,7 @@ void main() {
           tester.getCenter(find.text('First task', findRichText: true)),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byIcon(PhosphorIconsRegular.square).first);
+        await tester.tap(find.byIcon(PhosphorIconsRegular.circle).first);
         await tester.pumpAndSettle();
         final selected =
             controller.editor!.document.getNodeById(controller.selectedNodeId!)
@@ -794,11 +784,11 @@ void main() {
           controller.composer!.selection!.extent,
         )!;
         final checkbox = tester.getRect(
-          find.byIcon(PhosphorIconsRegular.square),
+          find.byType(TaskCheckbox),
         );
         expect(
           layout.getGlobalOffsetFromDocumentOffset(caret.topLeft).dx,
-          closeTo(checkbox.right + 8, 2),
+          closeTo(checkbox.right + 4, 2),
         );
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pumpAndSettle();
@@ -864,9 +854,9 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byIcon(PhosphorIconsRegular.square).first);
+        await tester.tap(find.byIcon(PhosphorIconsRegular.circle).first);
         await tester.pump(const Duration(milliseconds: 50));
-        await tester.tap(find.byIcon(PhosphorIconsFill.checkSquare));
+        await tester.tap(find.byIcon(PhosphorIconsFill.checkCircle));
         await tester.pumpAndSettle();
         final tasks = SmartTaskController.findTaskBlocks(
           controller.editor!.document,
@@ -895,7 +885,7 @@ void main() {
           tester.getCenter(find.text('Last active', findRichText: true)),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byIcon(PhosphorIconsRegular.square));
+        await tester.tap(find.byIcon(PhosphorIconsRegular.circle));
         await tester.pumpAndSettle();
         expect(controller.editor!.document.last, isA<ParagraphNode>());
         expect(tester.testTextInput.isVisible, isTrue);
@@ -1082,7 +1072,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byIcon(PhosphorIconsRegular.square).first);
+        await tester.tap(find.byIcon(PhosphorIconsRegular.circle).first);
         await tester.pump(const Duration(milliseconds: 50));
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 1));
@@ -1107,13 +1097,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final firstBox = find.byIcon(PhosphorIconsRegular.square).first;
+        final firstBox = find.byIcon(PhosphorIconsRegular.circle).first;
         await tester.tap(firstBox);
         // Pump only 50ms (before the 250ms delay completes)
         await tester.pump(const Duration(milliseconds: 50));
 
         // Visually, the box immediately flipped to checkmark (optimistic visual feedback)
-        expect(find.byIcon(PhosphorIconsFill.checkSquare), findsOneWidget);
+        expect(find.byIcon(PhosphorIconsFill.checkCircle), findsOneWidget);
 
         // Document has NOT moved yet (giving user peaceful dwell time)
         expect(currentMd, equals(initialMd));

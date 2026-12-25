@@ -13,6 +13,8 @@ import '../../app/theme/app_typography.dart';
 import '../../features/editor/application/rich_document_serializer.dart';
 import '../../features/editor/application/link_preview_metadata.dart';
 import '../../features/editor/domain/rich_document.dart';
+import '../../features/editor/domain/task_metadata.dart';
+import '../../features/tasks/presentation/task_row_parts.dart';
 import '../../features/editor/presentation/widgets/link_enhance_button.dart';
 import '../../features/editor/presentation/widgets/link_preview_card.dart';
 import '../web_clipper/link_title_fetcher.dart';
@@ -44,7 +46,6 @@ import '../../features/notes/application/notes_provider.dart';
 import '../../features/notes/domain/note_model.dart';
 import '../../features/settings/application/default_settings_provider.dart';
 import '../../features/settings/application/settings_provider.dart';
-import '../../features/tags/domain/phosphor_icons.dart';
 import 'markdown_checklist_helper.dart';
 import 'quiet_math_markdown_extension.dart';
 
@@ -562,6 +563,7 @@ class _QuietMarkdownPreviewState extends ConsumerState<QuietMarkdownPreview> {
       QuietAttachmentSyntax(),
       MathBracketInlineSyntax(),
       MathDollarInlineSyntax(),
+      _TaskDescriptionSyntax(),
     ];
     final blockSyntaxes = <md.BlockSyntax>[
       const LinkPreviewBlockSyntax(),
@@ -594,6 +596,7 @@ class _QuietMarkdownPreviewState extends ConsumerState<QuietMarkdownPreview> {
 
     final builders = <String, MarkdownElementBuilder>{
       'mark': HighlightElementBuilder(colors),
+      'qp-task-description': _TaskDescriptionBuilder(),
       'math': QuietMathElementBuilder(),
       'mathblock': QuietMathBlockElementBuilder(),
       'quietdoc': QuietDocumentElementBuilder(
@@ -721,7 +724,7 @@ class _QuietMarkdownPreviewState extends ConsumerState<QuietMarkdownPreview> {
       required int itemIndex,
     }) {
       final icon = Icon(
-        checked ? PhosphorIconsFill.checkSquare : PhosphorIconsRegular.square,
+        taskCheckboxIcon(checked),
         size: 19.0,
         color: checked ? colors.accent : colors.textTertiary,
       );
@@ -756,7 +759,9 @@ class _QuietMarkdownPreviewState extends ConsumerState<QuietMarkdownPreview> {
       final baseIndex = _chunkChecklistBaseIndices.length > chunkIndex
           ? _chunkChecklistBaseIndices[chunkIndex]
           : 0;
-      final previewData = MarkdownChecklistHelper.preparePreviewMarkdown(chunk);
+      final previewData = MarkdownChecklistHelper.preparePreviewMarkdown(
+        chunk, includeTaskDescriptions: true,
+      );
 
       return _QuietMarkdownChunkWidget(
         key: key,
@@ -1436,6 +1441,34 @@ class _PropertyRow extends StatelessWidget {
       ),
     );
   }
+}
+
+class _TaskDescriptionSyntax extends md.InlineSyntax {
+  _TaskDescriptionSyntax()
+    : super('<!-- ${MarkdownChecklistHelper.previewTaskMarker}' r' [^<>\r\n]+ -->');
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    final comment = match[0]!.replaceFirst(
+      MarkdownChecklistHelper.previewTaskMarker, 'qp-task:v1',
+    );
+    final description = TaskMetadata.parseTerminal(' $comment').metadata?.description;
+    if (description == null) return false;
+    parser.addNode(md.Element.text('qp-task-description', description));
+    return true;
+  }
+}
+
+class _TaskDescriptionBuilder extends MarkdownElementBuilder {
+  @override
+  Widget visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) => Text.rich(
+    TextSpan(text: '\n${element.textContent}', style: taskDescriptionStyle(context)),
+  );
 }
 
 class _QuietMarkdownChunkWidget extends StatelessWidget {

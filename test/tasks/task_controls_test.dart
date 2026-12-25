@@ -165,7 +165,7 @@ void main() {
       expect(opened!.id, 'home');
       await tester.tap(find.text('Buy milk'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Rename'));
+      await tester.tap(find.text('Edit task'));
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsOneWidget);
       await tester.enterText(
@@ -175,7 +175,7 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(find.text('Buy milk'), findsOneWidget);
-      await tester.tap(find.text('Rename'));
+      await tester.tap(find.text('Edit task'));
       await tester.pumpAndSettle();
       await tester.enterText(find.widgetWithText(TextField, 'Task name'), '');
       await tester.tap(find.text('Save'));
@@ -185,15 +185,20 @@ void main() {
         find.widgetWithText(TextField, 'Task name'),
         'Buy bread',
       );
+      const description = 'Visit the bakery\nBring a bag';
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Description (optional)'),
+        description,
+      );
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(find.text('Buy bread'), findsOneWidget);
-      expect(
-        TaskDocument.extract(
-          (await repository.getNoteById('home'))!.content,
-        ).single.text,
-        'Buy bread',
-      );
+      expect(find.text(description), findsOneWidget);
+      final edited = TaskDocument.extract(
+        (await repository.getNoteById('home'))!.content,
+      ).single;
+      expect(edited.text, 'Buy bread');
+      expect(edited.description, description);
       // Clear the rename toast before checking deletion and its own Undo.
       tester
           .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger))

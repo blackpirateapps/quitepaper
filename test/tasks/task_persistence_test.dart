@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quitepaper/core/database/app_database.dart';
 import 'package:quitepaper/features/notes/data/notes_repository.dart';
@@ -6,6 +8,7 @@ import 'package:quitepaper/features/notes/domain/note_model.dart';
 import 'package:quitepaper/features/tasks/application/task_service.dart';
 import 'package:quitepaper/features/tasks/domain/task_document.dart';
 import 'package:quitepaper/features/tasks/domain/task_item.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 const id = '03fe77cf-8000-4d05-ba80-d365fd69b17c';
 const captureId = '78669d73-9ff1-4f09-b820-4a92c75f489a';
@@ -31,6 +34,96 @@ void main() {
     service = TaskService(db, repo, inboxNamespace: () async => 'test-vault');
   });
   tearDown(() async => db.close());
+
+  test(
+    'schema 26 tasks gain optional descriptions that survive reopening',
+    () async {
+      final directory = Directory.systemTemp.createTempSync('qp_task_details_');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final file = File('${directory.path}/notes.sqlite');
+      var stored = AppDatabase(NativeDatabase(file));
+      final legacy = note('description', '- [ ] Existing task');
+      final synced = note(
+        'incoming',
+        TaskDocument.append(
+          '',
+          'Synced task',
+          captureId,
+          null,
+          description: 'From another client',
+        ),
+      );
+      for (final saved in [legacy, synced]) {
+        await DriftNotesRepository(stored).saveNote(saved);
+      }
+      await stored.close();
+      final raw = sqlite3.open(file.path);
+      raw.execute(
+        'ALTER TABLE task_index DROP COLUMN description; PRAGMA user_version = 26;',
+      );
+      raw.close();
+
+      stored = AppDatabase(NativeDatabase(file));
+      var repository = DriftNotesRepository(stored);
+      var tasks = TaskService(
+        stored,
+        repository,
+        inboxNamespace: () async => 'test-vault',
+      );
+      final existing = (await stored.watchTaskRows().first).single;
+      expect(existing.readNullable<String>('description'), isNull);
+      expect(await stored.repairTaskIndex(), 1);
+      final repaired = (await stored.watchTaskRows().first).singleWhere(
+        (row) => row.read<String>('note_id') == synced.id,
+      );
+      expect(repaired.read<String>('description'), 'From another client');
+      await repository.trashNote(synced.id);
+      const details = 'First line বাংলা\nhttps://example.net/details?a=*x*';
+      final edited = await tasks.edit(
+        item(legacy),
+        'Renamed title',
+        '  $details  ',
+      );
+      final scheduled = await tasks.setDate(
+        item(edited.note),
+        TaskDate.tryParse('2026-12-26'),
+      );
+      await tasks.setCompleted(item(scheduled.note), true);
+      await stored.close();
+
+      stored = AppDatabase(NativeDatabase(file));
+      addTearDown(stored.close);
+      repository = DriftNotesRepository(stored);
+      tasks = TaskService(
+        stored,
+        repository,
+        inboxNamespace: () async => 'test-vault',
+      );
+      final reopened = item((await repository.getNoteById(legacy.id))!);
+      expect(reopened.occurrence.text, 'Renamed title');
+      expect(reopened.occurrence.description, details);
+      expect(reopened.occurrence.metadata!.due.toString(), '2026-12-26');
+      expect(reopened.occurrence.completed, isTrue);
+      expect(
+        (await stored.watchTaskRows().first).single.read<String>('description'),
+        details,
+      );
+
+      final removed = await tasks.edit(reopened, 'Renamed title', '  ');
+      expect(item(removed.note).occurrence.description, isNull);
+      expect(
+        (await stored.watchTaskRows().first).single.readNullable<String>(
+          'description',
+        ),
+        isNull,
+      );
+      await removed.undo.run();
+      expect(
+        item((await repository.getNoteById(legacy.id))!).occurrence.description,
+        details,
+      );
+    },
+  );
   test(
     'canonical save indexes atomically, archive/trash/protection hide and restore repair',
     () async {

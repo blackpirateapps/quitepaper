@@ -215,13 +215,13 @@ class RichDocumentParser {
 
       // 6. Checklist Item: - [ ] Task or - [x] Task
       final checklistMatch = RegExp(
-        r'^([ \t]*(?:>[ \t]*)*(?:[-*+]|\d+[.)])[ \t]+)\[([ xX])\][ \t]*(.*)$',
+        r'^([ \t]*(?:>[ \t]*)*(?:[-*+]|\d+[.)])[ \t]+)\[([ xX])\]([ \t]*.*)$',
       ).firstMatch(line);
       if (checklistMatch != null) {
         final isChecked = checklistMatch.group(2)!.toLowerCase() == 'x';
         final rawText = checklistMatch.group(3) ?? '';
         final task = TaskMetadata.parseTerminal(rawText);
-        final text = task.text;
+        final text = task.text.trimLeft();
         addBlock(ChecklistItemBlock(
           id: _uuid.v4(),
           indent:
@@ -236,7 +236,7 @@ class RichDocumentParser {
                 ? null
                 : checklistMatch.group(1),
             spans: parseInlines(text),
-        ), inlineText: text, prefix: line.length - rawText.length);
+        ), inlineText: text, prefix: line.length - rawText.trimLeft().length);
         i++;
         continue;
       }

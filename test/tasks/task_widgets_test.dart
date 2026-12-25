@@ -14,6 +14,7 @@ TaskItem task(
   String text, {
   bool completed = false,
   String? due,
+  String? description,
   List<String> tags = const [],
 }) {
   final n = Note(
@@ -34,17 +35,87 @@ TaskItem task(
       checkOffset: 0,
       text: text,
       completed: completed,
-      metadata: due == null
+      metadata: due == null && description == null
           ? null
           : TaskMetadata(
               id: '03fe77cf-8000-4d05-ba80-d365fd69b17c',
               due: TaskDate.tryParse(due),
+              description: description,
             ),
     ),
   );
 }
 
 void main() {
+  testWidgets(
+    'a resized pane wraps long completed titles and keeps descriptions readable',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final title = 'https://example.com/${'long-path-segment' * 6}';
+      final description = 'First line with detail\n${'long value ' * 8}';
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            taskItemsProvider.overrideWith(
+              (ref) => Stream.value([
+                task(
+                  'a',
+                  title,
+                  completed: true,
+                  due: '2026-12-26',
+                  description: description,
+                ),
+                task('b', 'Legacy task', completed: true),
+              ]),
+            ),
+            taskCompletedProvider.overrideWith((ref) => true),
+            taskSessionProvider.overrideWithValue(true),
+            taskIndexFailuresProvider.overrideWith((ref) => Stream.value(0)),
+          ],
+          child: MaterialApp(
+            theme: ThemeData.dark().copyWith(extensions: [AppColors.dark]),
+            home: const Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(width: 285, child: TasksView()),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Completed 2'), findsOneWidget);
+      final titleFinder = find.text(title);
+      final descriptionFinder = find.text(description);
+      expect(tester.getSize(titleFinder).height, greaterThan(36));
+      expect(tester.getSize(descriptionFinder).height, greaterThan(28));
+      expect(
+        tester.getTopLeft(titleFinder).dx,
+        tester.getTopLeft(descriptionFinder).dx,
+      );
+      expect(
+        tester.widget<Text>(titleFinder).style!.decoration,
+        TextDecoration.lineThrough,
+      );
+      expect(
+        tester.widget<Text>(descriptionFinder).style!.decoration,
+        TextDecoration.none,
+      );
+      expect(tester.getTopRight(titleFinder).dx, lessThan(285));
+      expect(find.text('Legacy task'), findsOneWidget);
+      await tester.tap(find.byTooltip('Search tasks'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'detail');
+      await tester.pumpAndSettle();
+      expect(find.text('Completed 1'), findsOneWidget);
+      expect(find.text('Legacy task'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'date presets stage, Cancel discards, Save commits, Clear is explicit',
     (tester) async {

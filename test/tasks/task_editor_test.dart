@@ -15,12 +15,16 @@ const id = '03fe77cf-8000-4d05-ba80-d365fd69b17c';
 void main() {
   for (final prefix in ['- ', '1. ', '> - ', '  - ']) {
     test('Visual and Super Editor metadata round trip $prefix', () {
-      final source =
-          '$prefix[ ] **Estimate** <!-- qp-task:v1 id=$id due=2026-11-27 -->';
+      final metadata = TaskMetadata(
+        id: id,
+        due: TaskDate.tryParse('2026-11-27'),
+        description: 'Details with বাংলা and emoji 👋\n-- > **literal**',
+      );
+      final source = '$prefix[ ] **Estimate**${metadata.comment}';
       final controller = RichDocumentController(initialMarkdown: source);
       expect(
-        TaskDocument.extract(controller.toJsonString()).single.metadata!.id,
-        id,
+        TaskDocument.extract(controller.toJsonString()).single.metadata,
+        metadata,
       );
       expect(controller.toMarkdown(), source);
       final doc = deserializeQuietMathDocument(source);

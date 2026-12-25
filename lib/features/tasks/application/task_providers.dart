@@ -109,6 +109,7 @@ final taskItemsProvider = StreamProvider.autoDispose<List<TaskItem>>((
                   : TaskMetadata(
                       id: taskId,
                       due: TaskDate.tryParse(row.readNullable<String>('due')),
+                      description: row.readNullable<String>('description'),
                     ),
             ),
           );
