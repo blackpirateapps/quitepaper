@@ -8,6 +8,17 @@ Welcome to **Quiet Paper**! This repository is an offline-first notes applicatio
 
 ---
 
+## CI assertions after the task redesign — December 26, 2026
+
+Updated the two remaining editor tests to check the circular completion
+icons. Template, email import and watched import tests compare the SQLite
+version with Drift's current schema. The relocated CLI smoke test reads the
+expected version from the checked-in Rust bootstrap SQL. The existing schema
+contract test checks that SQL against Drift.
+
+Static analysis, 94 focused Flutter tests and the headless CLI smoke passed
+locally. The CI workflows still run their existing checks.
+
 ## Task rows and descriptions — December 25, 2026
 
 Tasks and the Visual and Super Editor checklists share circular completion

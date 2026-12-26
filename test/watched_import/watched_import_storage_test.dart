@@ -247,7 +247,8 @@ void main() {
   test(
     'fresh schema, mandatory complete enrollment and durable baseline after rename',
     () async {
-      expect(db.schemaVersion, 26);
+      final schema = await db.customSelect('PRAGMA user_version').getSingle();
+      expect(schema.read<int>('user_version'), db.schemaVersion);
       final f = (await store.folder())!;
       await expectLater(
         store.decide(f.read<String>('id'), false),

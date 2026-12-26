@@ -140,8 +140,8 @@ print(value);
       expect(find.textContaining('Secondary Heading'), findsWidgets);
 
       // Verify checklist icons
-      expect(find.byIcon(PhosphorIconsRegular.square), findsWidgets);
-      expect(find.byIcon(PhosphorIconsRegular.checkSquare), findsWidgets);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsWidgets);
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsWidgets);
 
       // Verify code block
       expect(find.text('dart'), findsOneWidget);

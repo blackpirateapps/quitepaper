@@ -2,6 +2,7 @@
 # Headless, relocatable packaged-CLI smoke using a disposable notebook only.
 set -euo pipefail
 cli=$(realpath "${1:?Path to packaged Rust qp}")
+bootstrap_schema="$(dirname "${BASH_SOURCE[0]}")/../rust/quietpaper_cli/src/schema.sql"
 workspace=$(mktemp -d)
 trap 'rm -rf "$workspace"' EXIT
 mkdir -p "$workspace/home" "$workspace/data" "$workspace/relocated/bin"
@@ -33,10 +34,19 @@ PY
 "$cli" --db "$database" delete "$note_id"
 "$cli" --db "$database" delete --restore "$note_id"
 "$cli" --db "$database" delete --permanent "$note_id"
-python3 - "$database" <<'PY'
-import sqlite3, sys
-db=sqlite3.connect(sys.argv[1])
-assert db.execute('PRAGMA user_version').fetchone()[0]==26
+python3 - "$database" "$bootstrap_schema" <<'PY'
+import pathlib
+import re
+import sqlite3
+import sys
+
+db = sqlite3.connect(sys.argv[1])
+schema = pathlib.Path(sys.argv[2]).read_text()
+version = re.search(r'^PRAGMA user_version = (\d+);$', schema, re.MULTILINE)
+assert version, 'Bootstrap schema is missing its user_version'
+expected = int(version[1])
+actual = db.execute('PRAGMA user_version').fetchone()[0]
+assert actual == expected, f'Packaged notebook has schema {actual}, expected {expected}'
 assert db.execute('SELECT COUNT(*) FROM notes').fetchone()[0]==0
 assert db.execute("SELECT COUNT(*) FROM sync_queue WHERE operation='delete'").fetchone()[0]==1
 PY

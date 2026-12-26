@@ -341,16 +341,16 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(QuietTaskComponent), findsNWidgets(2));
-      expect(find.byIcon(PhosphorIconsRegular.square), findsOneWidget);
-      expect(find.byIcon(PhosphorIconsFill.checkSquare), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsRegular.circle), findsOneWidget);
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsOneWidget);
       expect(find.text('First task', findRichText: true), findsOneWidget);
       expect(find.text('Second task', findRichText: true), findsOneWidget);
 
       // Tap unchecked box
-      await tester.tap(find.byIcon(PhosphorIconsRegular.square));
+      await tester.tap(find.byIcon(PhosphorIconsRegular.circle));
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(PhosphorIconsFill.checkSquare), findsNWidgets(2));
+      expect(find.byIcon(PhosphorIconsFill.checkCircle), findsNWidgets(2));
       expect(updatedMarkdown, contains('- [x] First task'));
     });
 
